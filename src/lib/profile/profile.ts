@@ -1,10 +1,71 @@
-import { lastOf } from '../utils'
+import { isZeroPercent, lastOf } from '../utils'
 import { ValueFormatter, RawValueFormatter } from '../value-formatters'
 import { InputFormat } from '../input-format-spec'
 import { ProfileFrame, CallTreeNode } from './types'
 import { enableSampledTimeline } from '../features'
 
 export class Profile {
+  baseProfile?: Profile
+  private visibilitySource?: Profile
+
+  private classifyDisplayNodes(hideNoise: boolean, total: number, showDiff = false): void {
+    if (this.visibilitySource) this.visibilitySource.updateDisplayVisibility(hideNoise, total, showDiff)
+    const threshold = this.getTotalNonIdleWeight() * 0.9
+    const visit = (node: CallTreeNode, top: boolean) => {
+      node.hidden = false
+      if (hideNoise && !node.isRoot) {
+        node.hidden = isZeroPercent(node.totalWeight, total)
+        if (node.visibilitySources) {
+          // Preserve original root/leaf context, including comparison visibility.
+          let allHidden = true
+          for (const source of node.visibilitySources) {
+            if (!source.hidden) { allHidden = false; break }
+          }
+          node.hidden = allHidden
+        } else if (top) {
+          let onlyChild: CallTreeNode | undefined
+          for (const child of node.children) {
+            if (isZeroPercent(child.totalWeight, total)) continue
+            if (onlyChild) { onlyChild = undefined; break }
+            onlyChild = child
+          }
+          node.hidden ||= !!onlyChild && onlyChild.totalWeight >= threshold
+        }
+      }
+      for (const child of node.children) visit(child, top && (node.isRoot || node.hidden))
+    }
+    visit(this.groupedCalltreeRoot, true)
+    visit(this.appendOrderCalltreeRoot, true)
+  }
+
+  updateDisplayVisibility(hideNoise: boolean, total = this.getTotalNonIdleWeight(), showDiff = this.hasBaseProfile): void {
+    this.classifyDisplayNodes(hideNoise, total, showDiff)
+    if (showDiff && this.baseProfile) {
+      this.baseProfile.classifyDisplayNodes(hideNoise, this.baseProfile.getTotalNonIdleWeight())
+      const retainMatches = (node: CallTreeNode) => {
+        if (node.baseNode) node.hidden &&= node.baseNode.hidden
+        for (const child of node.children) retainMatches(child)
+      }
+      retainMatches(this.groupedCalltreeRoot)
+    }
+    const hidden = (frame: ProfileFrame, denominator: number) =>
+      frame.groupedNodes.length > 0 ? frame.groupedNodes.every(node => node.hidden)
+        : isZeroPercent(frame.totalWeight, denominator) && isZeroPercent(frame.selfWeight, denominator)
+    this.forEachFrame(frame => {
+      frame.hidden = !showDiff && frame.comparisonStatus === 'out'
+      if (!hideNoise || frame.hidden) return
+      frame.hidden = hidden(frame, total)
+      if (showDiff && frame.hasBaseWeights) {
+        const baseTotal = this.getBaseTotalNonIdleWeight() ?? total
+        frame.hidden &&= frame.baseFrame ? hidden(frame.baseFrame, baseTotal)
+          : isZeroPercent(frame.baseTotalWeight ?? 0, baseTotal) && isZeroPercent(frame.baseSelfWeight ?? 0, baseTotal)
+      }
+    })
+  }
+
+  forEachVisibleFrame(fn: (frame: ProfileFrame) => void): void {
+    this.forEachFrame(frame => { if (!frame.hidden) fn(frame) })
+  }
   name: string = ''
   valueFormatter: ValueFormatter = new RawValueFormatter()
 
@@ -114,20 +175,22 @@ export class Profile {
     visit(this.groupedCalltreeRoot)
   }
 
-  forEachCallGrouped(openFrame: (node: CallTreeNode, value: number) => void, closeFrame: (node: CallTreeNode, value: number) => void) {
+  forEachCallGrouped(openFrame: (node: CallTreeNode, value: number) => boolean | void, closeFrame: (node: CallTreeNode, value: number) => void) {
     function visit(node: CallTreeNode, start: number) {
-      if (node.frame !== ProfileFrame.root) {
-        openFrame(node, start)
+      const visible = !node.isRoot && !node.hidden
+      let descend = true
+      if (visible) {
+        descend = openFrame(node, start) !== false
       }
 
       let childTime = 0
 
-      node.children.forEach(function (child) {
+      if (descend) node.children.forEach(function (child) {
         visit(child, start + childTime)
         childTime += child.totalWeight
       })
 
-      if (node.frame !== ProfileFrame.root) {
+      if (visible) {
         closeFrame(node, start + node.totalWeight)
       }
     }
@@ -150,7 +213,7 @@ export class Profile {
       // Close frames that are no longer open
       while (prevStack.length > 0 && lastOf(prevStack) != lca) {
         const node = prevStack.pop()!
-        closeFrame(node, value)
+        if (!node.hidden) closeFrame(node, value)
       }
 
       // Open frames that are now becoming open
@@ -161,7 +224,7 @@ export class Profile {
       toOpen.reverse()
 
       for (let node of toOpen) {
-        openFrame(node, value)
+        if (!node.hidden) openFrame(node, value)
       }
 
       prevStack = prevStack.concat(toOpen)
@@ -170,7 +233,7 @@ export class Profile {
 
     // Close frames that are open at the end of the trace
     for (let i = prevStack.length - 1; i >= 0; i--) {
-      closeFrame(prevStack[i], value)
+      if (!prevStack[i].hidden) closeFrame(prevStack[i], value)
     }
   }
 
@@ -234,7 +297,7 @@ export class Profile {
     }
   }
 
-  private insertGroupedSample(stack: InputFormat.SampledStack, start: number, endExclusive: number, weight: number) {
+  private insertGroupedSample(stack: InputFormat.SampledStack, start: number, endExclusive: number, weight: number, sourceStack?: readonly CallTreeNode[]) {
     let node = this.groupedCalltreeRoot;
     const sampleCount = ++this.sampleCount
 
@@ -251,6 +314,10 @@ export class Profile {
         frame.groupedNodes.push(node);
       }
       node.addToTotalWeight(weight);
+      if (sourceStack) {
+        if (!node.visibilitySources) node.visibilitySources = new Set()
+        node.visibilitySources.add(sourceStack[i])
+      }
 
       // Recursive stacks can contain the same frame more than once. Frame-level
       // totals count one sample once, while node totals keep call-path context.
@@ -577,15 +644,18 @@ export class Profile {
   getInvertedProfileForCallersOf(focalFrame: ProfileFrame): Profile {
 
     const profile = new Profile(this.tid, this.metadata)
+    profile.visibilitySource = this
     profile.name = this.name;
     profile.valueFormatter = this.valueFormatter;
 
     for (let node of focalFrame.groupedNodes) {
       const stack: InputFormat.SampledStack = []
+      const sourceStack: CallTreeNode[] = []
       for (let n: CallTreeNode | null = node; n != null && n.frame !== ProfileFrame.root; n = n.parent) {
         stack.push(n.frame.key)
+        sourceStack.push(n)
       }
-      profile.insertGroupedSample(stack, 0, stack.length, node.totalWeight)
+      profile.insertGroupedSample(stack, 0, stack.length, node.totalWeight, sourceStack)
     }
 
     profile.sortGroupedCallTree();
@@ -600,19 +670,23 @@ export class Profile {
   getProfileForSubtrees(roots: readonly CallTreeNode[]): Profile {
 
     const profile = new Profile(this.tid, this.metadata)
+    profile.visibilitySource = this
     profile.name = this.name;
     profile.valueFormatter = this.valueFormatter;
 
     function recordSubtree(focalFrameNode: CallTreeNode) {
       const stack: InputFormat.SampledStack = []
+      const sourceStack: CallTreeNode[] = []
 
       function visit(node: CallTreeNode) {
         stack.push(node.frame.key)
-        profile.insertGroupedSample(stack, 0, stack.length, node.selfWeight)
+        sourceStack.push(node)
+        profile.insertGroupedSample(stack, 0, stack.length, node.selfWeight, sourceStack)
         for (let child of node.children) {
           visit(child)
         }
         stack.pop()
+        sourceStack.pop()
       }
 
       visit(focalFrameNode)

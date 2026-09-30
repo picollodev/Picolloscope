@@ -165,7 +165,7 @@ export class FlamechartRenderer {
         const color = new Color(
           (1 + (i % 255)) / 256,
           (1 + (stackDepth % 255)) / 256,
-          (1 + this.flamechart.getColorBucketForFrame(frame.node.frame)) / 256,
+          (1 + this.flamechart.getColorBucketForFrame(frame.node.frame)) / 255,
         )
         batch.addRect(configSpaceBounds, color)
         rectCount++

@@ -1,5 +1,6 @@
 import {ProfileFrame} from './profile'
 import {SourceLinkRule} from './url-params'
+import {matchesPrefix} from './utils'
 
 const SYSTEM_SOURCE_LINK: SourceLinkRule = {
   namespacePrefix: 'System',
@@ -29,7 +30,7 @@ export function getSourceCodeLink(frame: ProfileFrame, configuredRules: SourceLi
     const declaringType = method.declaringType.namespace
       ? `${method.declaringType.namespace}.${method.declaringType.name}`
       : method.declaringType.name
-    return declaringType === rule.namespacePrefix || declaringType.startsWith(`${rule.namespacePrefix}.`)
+    return matchesPrefix(declaringType, rule.namespacePrefix)
   })
   if (rule == null) return null
 

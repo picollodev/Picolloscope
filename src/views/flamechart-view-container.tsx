@@ -18,7 +18,7 @@ import {ActiveProfileState} from '../app-state/active-profile-state'
 import {FlamechartSearchContextProvider} from './flamechart-search-view'
 import {Theme, useTheme} from './themes/theme'
 import {FlamechartID, FlamechartViewState} from '../app-state/profile-group'
-import {metadataFormattingAtom, profileGroupAtom} from '../app-state'
+import {metadataFormattingAtom, profileGroupAtom, hideNoiseAtom, diffViewAtom} from '../app-state'
 import {MetadataFormatting} from '../lib/metadata-formatting'
 import {useAtom} from '../lib/atom'
 
@@ -71,7 +71,8 @@ export type FlamechartViewProps = {
   FlamechartViewState
 
 export const getChronoViewFlamechart = memoizeByShallowEquality(
-  ({profile, getColorBucketForFrame}: {profile: Profile; getColorBucketForFrame: (frame: ProfileFrame) => number}): Flamechart => {
+  ({profile, getColorBucketForFrame, hideNoise = false, showDiff = true}: {profile: Profile; getColorBucketForFrame: (frame: ProfileFrame) => number; hideNoise?: boolean; showDiff?: boolean}): Flamechart => {
+    profile.updateDisplayVisibility(hideNoise, profile.getTotalNonIdleWeight(), showDiff)
     return new Flamechart({
       getTotalWeight: profile.getTotalWeight.bind(profile),
       forEachCall: profile.forEachCall.bind(profile),
@@ -106,13 +107,15 @@ export const ChronoFlamechartView = memo((props: FlamechartViewContainerProps) =
 
   const theme = useTheme()
   const metadataFormatting = useAtom(metadataFormattingAtom)
+  const hideNoise = useAtom(hideNoiseAtom)
+  const showDiff = useAtom(diffViewAtom)
 
   const canvasContext = getCanvasContext({theme, canvas: glCanvas})
   const frameToColorBucket = getFrameToColorBucket(profile)
   const getColorBucketForFrame = createGetColorBucketForFrame(frameToColorBucket)
   const getCSSColorForFrame = createGetCSSColorForFrame({theme, frameToColorBucket})
 
-  const flamechart = getChronoViewFlamechart({profile, getColorBucketForFrame})
+  const flamechart = getChronoViewFlamechart({profile, getColorBucketForFrame, hideNoise, showDiff})
   const flamechartRenderer = getChronoViewFlamechartRenderer({
     canvasContext,
     flamechart,
@@ -145,10 +148,11 @@ export const ChronoFlamechartView = memo((props: FlamechartViewContainerProps) =
 })
 
 export const getLeftHeavyFlamechart = memoizeByShallowEquality(
-  ({profile, getColorBucketForFrame}: {profile: Profile; getColorBucketForFrame: (frame: ProfileFrame) => number}): Flamechart => {
+  ({profile, getColorBucketForFrame, hideNoise = false, showDiff = true}: {profile: Profile; getColorBucketForFrame: (frame: ProfileFrame) => number; hideNoise?: boolean; showDiff?: boolean}): Flamechart => {
+    profile.updateDisplayVisibility(hideNoise, profile.getTotalNonIdleWeight(), showDiff)
     return new Flamechart({
       getTotalWeight: profile.getTotalNonIdleWeight.bind(profile),
-      forEachCall: profile.forEachCallGrouped.bind(profile),
+      forEachCall: (open, close) => profile.forEachCallGrouped(open, close),
       formatValue: profile.formatValue.bind(profile),
       getColorBucketForFrame,
     })
@@ -164,6 +168,8 @@ export const LeftHeavyFlamechartView = memo((ownProps: FlamechartViewContainerPr
 
   const theme = useTheme()
   const metadataFormatting = useAtom(metadataFormattingAtom)
+  const hideNoise = useAtom(hideNoiseAtom)
+  const showDiff = useAtom(diffViewAtom)
 
   const canvasContext = getCanvasContext({theme, canvas: glCanvas})
   const frameToColorBucket = getFrameToColorBucket(profile)
@@ -171,6 +177,8 @@ export const LeftHeavyFlamechartView = memo((ownProps: FlamechartViewContainerPr
   const getCSSColorForFrame = createGetCSSColorForFrame({theme, frameToColorBucket})
 
   const flamechart = getLeftHeavyFlamechart({
+    hideNoise,
+    showDiff,
     profile,
     getColorBucketForFrame,
   })

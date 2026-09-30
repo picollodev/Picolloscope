@@ -1,6 +1,6 @@
 import {ProfileFrame, CallTreeNode} from './profile'
 
-import {lastOf} from './utils'
+import {formatPercent, lastOf} from './utils'
 import {clamp, Rect, Vec2} from './math'
 
 export interface FlamechartFrame {
@@ -15,6 +15,7 @@ type StackLayer = FlamechartFrame[]
 
 interface FlamechartDataSource {
   getTotalWeight(): number
+  totalWeightForPercent?: number
 
   formatValue(v: number): string
 
@@ -43,6 +44,9 @@ export class Flamechart {
   }
   formatValue(v: number) {
     return this.source.formatValue(v)
+  }
+  formatPercent(v: number) {
+    return formatPercent(100 * v / (this.source.totalWeightForPercent ?? this.getTotalWeight()))
   }
 
   getClampedViewportWidth(viewportWidth: number) {

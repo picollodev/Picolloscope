@@ -1,4 +1,5 @@
 import {ViewMode} from '../lib/view-mode'
+import {COLOR_FAMILIES, ColorFamily} from './frame-palette'
 
 export type URLTheme = 'system' | 'dark' | 'light'
 
@@ -7,10 +8,16 @@ export interface SourceLinkRule {
   urlTemplate: string
 }
 
+export interface ColorFamilyRule {
+  namespacePrefix: string
+  family: ColorFamily
+}
+
 export interface URLParams {
   profileURL?: string
   baseProfileURL?: string
   title?: string
+  baseTitle?: string
   localProfilePath?: string
   viewMode?: ViewMode
   embedded?: boolean
@@ -18,6 +25,7 @@ export interface URLParams {
   trimUnknownRoots?: boolean
   theme?: URLTheme
   sourceLinks?: SourceLinkRule[]
+  colorFamilies?: ColorFamilyRule[]
 }
 
 function getViewMode(value: string): ViewMode | null {
@@ -63,6 +71,11 @@ function getParamsFromSearchParams(searchParams: URLSearchParams): URLParams {
     const title = searchParams.get('title')
     if (title !== null) {
       result.title = title
+    }
+
+    const baseTitle = searchParams.get('baseTitle')
+    if (baseTitle !== null) {
+      result.baseTitle = baseTitle
     }
 
     const localProfilePath = searchParams.get('localProfilePath')
@@ -114,6 +127,19 @@ function getParamsFromSearchParams(searchParams: URLSearchParams): URLParams {
     if (sourceLinks.length > 0) {
       result.sourceLinks = sourceLinks
     }
+
+    const colorFamilies: ColorFamilyRule[] = []
+    for (const rule of searchParams.getAll('colorFamily')) {
+      const separatorIndex = rule.indexOf('=')
+      const namespacePrefix = rule.slice(0, separatorIndex).replace(/\.+$/, '')
+      const family = rule.slice(separatorIndex + 1) as ColorFamily
+      if (separatorIndex < 0 || !namespacePrefix || !COLOR_FAMILIES.includes(family)) {
+        console.error(`Ignoring invalid color family rule: ${rule}`)
+        continue
+      }
+      colorFamilies.push({namespacePrefix, family})
+    }
+    if (colorFamilies.length) result.colorFamilies = colorFamilies
 
     return result
   } catch (e) {

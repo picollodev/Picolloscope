@@ -1,7 +1,7 @@
 import {Profile} from '../lib/profile'
 import {getProfileToView} from './getters'
-import {flattenRecursionAtom, profileGroupAtom} from '.'
-import {FlamechartViewState, SandwichViewState} from './profile-group'
+import {flattenRecursionAtom, profileGroupAtom, diffViewAtom} from '.'
+import {FlamechartViewState, SandwichViewState, getProfileGroupToView} from './profile-group'
 import {useAtom} from '../lib/atom'
 
 export interface ApplicationState {}
@@ -16,7 +16,7 @@ export interface ActiveProfileState {
 
 export function useActiveProfileState(): ActiveProfileState | null {
   const flattenRecursion = useAtom(flattenRecursionAtom)
-  const profileGroupState = useAtom(profileGroupAtom)
+  const profileGroupState = getProfileGroupToView(useAtom(profileGroupAtom), useAtom(diffViewAtom))
 
   if (!profileGroupState) return null
   if (profileGroupState.indexToView >= profileGroupState.profiles.length) return null

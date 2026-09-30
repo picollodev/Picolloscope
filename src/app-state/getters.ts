@@ -4,6 +4,10 @@ import {RowAtlas} from '../gl/row-atlas'
 import {CanvasContext} from '../gl/canvas-context'
 import {FlamechartRowAtlasKey} from '../gl/flamechart-renderer'
 import {Theme} from '../views/themes/theme'
+import {InputFormat} from '../lib/input-format-spec'
+import {ColorFamilyRule} from '../lib/url-params'
+import {getFrameColorBuckets} from '../lib/frame-colors'
+import {urlParamsAtom} from '.'
 
 export const createGetColorBucketForFrame = memoizeByReference((frameToColorBucket: Map<number | string, number>) => {
   return (frame: ProfileFrame): number => {
@@ -34,20 +38,11 @@ export const getProfileToView = memoizeByShallowEquality(
     return flattenRecursion ? profile.getProfileWithRecursionFlattened() : profile
   },
 )
-export const getFrameToColorBucket = memoizeByReference((profile: Profile): Map<string | number, number> => {
-  const frames: ProfileFrame[] = []
-  profile.forEachFrame(f => frames.push(f))
-  function key(f: ProfileFrame) {
-    return (f.file || '') + f.name
-  }
-  function compare(a: ProfileFrame, b: ProfileFrame) {
-    return key(a) > key(b) ? 1 : -1
-  }
-  frames.sort(compare)
-  const frameToColorBucket = new Map<string | number, number>()
-  for (let i = 0; i < frames.length; i++) {
-    frameToColorBucket.set(frames[i].key, Math.floor((255 * i) / frames.length))
-  }
+const getSharedFrameColors = memoizeByShallowEquality(
+  ({metadata, rules}: {metadata: InputFormat.Metadata; rules: ColorFamilyRule[] | undefined; frameCount: number}) =>
+    getFrameColorBuckets(metadata, rules ?? []),
+)
 
-  return frameToColorBucket
-})
+export function getFrameToColorBucket(profile: Profile): Map<number | string, number> {
+  return getSharedFrameColors({metadata: profile.metadata, frameCount: profile.metadata.frames.length, rules: urlParamsAtom.get().colorFamilies})
+}

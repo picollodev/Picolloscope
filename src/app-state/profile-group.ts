@@ -2,6 +2,7 @@ import {Atom} from '../lib/atom'
 import {clamp, Rect, Vec2} from '../lib/math'
 import {CallTreeNode, ProfileFrame, Profile, ProfileGroup} from '../lib/profile'
 import {objectsHaveShallowEquality} from '../lib/utils'
+import {diffViewAtom} from '.'
 
 export interface FlamechartViewState {
   hover: {
@@ -31,6 +32,9 @@ export interface ProfileState {
 }
 
 export type ProfileGroupState = {
+  source: ProfileGroup
+  baseState?: ProfileGroupState
+  comparisonInverted?: boolean
   callTreeViewState?: CallTreeViewState
   name: string
 
@@ -41,6 +45,7 @@ export type ProfileGroupState = {
 } | null
 
 export interface CallTreeViewState {
+  filter?: string
   expanded: Set<CallTreeNode>
   selected: CallTreeNode | null
   allThreads: boolean
@@ -60,9 +65,46 @@ let initialFlameChartViewState: FlamechartViewState = {
   logicalSpaceViewportSize: Vec2.zero,
 }
 
+export function getProfileGroupToView(state: ProfileGroupState, showDiff: boolean): ProfileGroupState {
+  return showDiff && state?.comparisonInverted && state.baseState ? state.baseState : state
+}
+
+function createProfileGroupState(group: ProfileGroup): NonNullable<ProfileGroupState> {
+  return {
+    source: group,
+    name: group.name,
+    indexToView: group.indexToView,
+    profiles: group.profiles.map(profile => ({
+      profile,
+      chronoViewState: initialFlameChartViewState,
+      leftHeavyViewState: initialFlameChartViewState,
+      sandwichViewState: {callerCallee: null},
+    })),
+  }
+}
+
 export class ProfileGroupAtom extends Atom<ProfileGroupState> {
+  private getViewState() {
+    return getProfileGroupToView(this.state, diffViewAtom.get())
+  }
+
+  private setViewState(state: NonNullable<ProfileGroupState>) {
+    if (this.state?.comparisonInverted && diffViewAtom.get() && this.state.baseState) {
+      this.set({...this.state, baseState: state})
+    } else {
+      this.set(state)
+    }
+  }
+
+  toggleComparisonInverted = () => {
+    if (this.state?.baseState && diffViewAtom.get()) {
+      this.set({...this.state, comparisonInverted: !this.state.comparisonInverted})
+    }
+  }
+
   setCallTreeViewState = (callTreeViewState: CallTreeViewState) => {
-    if (this.state) this.set({...this.state, callTreeViewState})
+    const state = this.getViewState()
+    if (state) this.setViewState({...state, callTreeViewState})
   }
   set(newState: ProfileGroupState) {
     const oldState = this.state
@@ -73,39 +115,35 @@ export class ProfileGroupAtom extends Atom<ProfileGroupState> {
   }
 
   getActiveProfile(): ProfileState | null {
-    if (this.state == null) return null
-    return this.state.profiles[this.state?.indexToView] || null
+    const state = this.getViewState()
+    return state?.profiles[state.indexToView] || null
   }
 
   setProfileGroup = (group: ProfileGroup) => {
     this.set({
-      name: group.name,
-      indexToView: group.indexToView,
-      profiles: group.profiles.map(p => ({
-        profile: p,
-        chronoViewState: initialFlameChartViewState,
-        leftHeavyViewState: initialFlameChartViewState,
-        sandwichViewState: {callerCallee: null},
-      })),
+      ...createProfileGroupState(group),
+      baseState: group.baseProfileGroup ? createProfileGroupState(group.baseProfileGroup) : undefined,
     })
   }
 
   setProfileIndexToView = (indexToView: number) => {
-    if (this.state == null) return
+    const state = this.getViewState()
+    if (state == null) return
 
-    indexToView = clamp(indexToView, 0, this.state.profiles.length - 1)
+    indexToView = clamp(indexToView, 0, state.profiles.length - 1)
 
-    this.set({
-      ...this.state,
+    this.setViewState({
+      ...state,
       indexToView,
     })
   }
 
   private updateActiveProfileState(fn: (profileState: ProfileState) => ProfileState) {
-    if (this.state == null) return
-    const {indexToView, profiles} = this.state
-    this.set({
-      ...this.state,
+    const state = this.getViewState()
+    if (state == null) return
+    const {indexToView, profiles} = state
+    this.setViewState({
+      ...state,
       profiles: profiles.map((p, i) => {
         if (i != indexToView) return p
         return fn(p)

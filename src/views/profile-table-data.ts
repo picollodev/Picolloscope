@@ -2,19 +2,25 @@ import {useMemo} from 'preact/hooks'
 import {Profile, ProfileFrame} from '../lib/profile'
 import {ProfileSearchResults} from '../lib/profile-search'
 import {MetadataFormatting} from '../lib/metadata-formatting'
-import {SortMethod, SortField, SortDirection} from '../app-state'
+import {SortMethod, SortField, SortDirection, hideNoiseAtom, diffViewAtom} from '../app-state'
+import {useAtom} from '../lib/atom'
 import {sortBy} from '../lib/utils'
 
-export function useProfileTableData(profile: Profile, tableSortMethod: SortMethod, metadataFormatting: MetadataFormatting, profileSearchResults: ProfileSearchResults | null, includeRootRow = true) {
+export function useProfileTableData(profile: Profile, tableSortMethod: SortMethod, metadataFormatting: MetadataFormatting, profileSearchResults: ProfileSearchResults | null, includeRootRow = true, totalWeight = profile.getTotalNonIdleWeight()) {
+  const hideNoise = useAtom(hideNoiseAtom)
+  const diffView = useAtom(diffViewAtom)
+  const showDiff = diffView && profile.hasBaseProfile
   const rowList: ProfileFrame[] = useMemo(() => {
     const rowList: ProfileFrame[] = []
     let summedSelfWeight = 0
     let summedBaseSelfWeight = 0
+    profile.updateDisplayVisibility(hideNoise, totalWeight, diffView)
 
     profile.forEachFrame(frame => {
       summedSelfWeight += frame.selfWeight
       summedBaseSelfWeight += frame.baseSelfWeight ?? 0
-
+    })
+    profile.forEachVisibleFrame(frame => {
       if (profileSearchResults && !profileSearchResults.getMatchForFrame(frame)) {
         return
       }
@@ -49,11 +55,11 @@ export function useProfileTableData(profile: Profile, tableSortMethod: SortMetho
         break
       }
       case SortField.SELF_DELTA: {
-        sortBy(rowList, f => Math.abs(profile.getWeightShareBasisPointDelta(f.selfWeight, f.baseSelfWeight ?? 0)))
+        sortBy(rowList, f => showDiff ? Math.abs(profile.getWeightShareBasisPointDelta(f.selfWeight, f.baseSelfWeight ?? 0)) : f.selfWeight)
         break
       }
       case SortField.TOTAL_DELTA: {
-        sortBy(rowList, f => Math.abs(profile.getWeightShareBasisPointDelta(f.totalWeight, f.baseTotalWeight ?? 0)))
+        sortBy(rowList, f => showDiff ? Math.abs(profile.getWeightShareBasisPointDelta(f.totalWeight, f.baseTotalWeight ?? 0)) : f.totalWeight)
         break
       }
     }
@@ -62,7 +68,7 @@ export function useProfileTableData(profile: Profile, tableSortMethod: SortMetho
     }
 
     return rowList
-  }, [profile, profileSearchResults, tableSortMethod, metadataFormatting, includeRootRow])
+  }, [profile, profileSearchResults, tableSortMethod, metadataFormatting, includeRootRow, hideNoise, totalWeight, showDiff, diffView])
 
   const getIndexForFrame: (frame: ProfileFrame) => number | null = useMemo(() => {
     const indexByFrame = new Map<ProfileFrame, number>()

@@ -1,7 +1,8 @@
 import { readObjectsFromFile, readObjectsFromUrl } from './reader'
 import { InputFormat } from '../input-format-spec'
-import {Profile, ProfileFrame, ProfileGroup} from '../profile'
+import {CallTreeNode, Profile, ProfileFrame, ProfileGroup} from '../profile'
 import {getFrameFullName} from '../metadata-formatting'
+import {preserveFrameColorAssignments} from '../frame-colors'
 
 export interface ImportOptions {
   trimUnknownLeafs?: boolean
@@ -30,8 +31,17 @@ export async function importProfilesFromUrl(
     throw new Error(`Base profile URL did not contain any profiles: ${baseProfileURL}`)
   }
 
-  attachMatchingBaseProfiles(profileGroup, baseProfileGroup)
+  attachBaseProfileGroup(profileGroup, baseProfileGroup)
   return profileGroup
+}
+
+export function attachBaseProfileGroup(profileGroup: ProfileGroup, baseProfileGroup: ProfileGroup): void {
+  preserveFrameColorAssignments(profileGroup.metadata)
+  preserveFrameColorAssignments(baseProfileGroup.metadata)
+  attachMatchingBaseProfiles(profileGroup, baseProfileGroup)
+  attachMatchingBaseProfiles(baseProfileGroup, profileGroup)
+  profileGroup.baseProfileGroup = baseProfileGroup
+  baseProfileGroup.baseProfileGroup = profileGroup
 }
 
 function attachMatchingBaseProfiles(profileGroup: ProfileGroup, baseProfileGroup: ProfileGroup): void {
@@ -75,8 +85,19 @@ function attachBaseProfile(profile: Profile, baseProfile: Profile, frameIndexByJ
   }
 
   profile.setBaseTotalNonIdleWeight(baseProfile.getTotalNonIdleWeight())
+  profile.baseProfile = baseProfile
+  const matchNodes = (node: CallTreeNode, baseNode: CallTreeNode) => {
+    node.baseNode = baseNode
+    const baseChildren = new Map(baseNode.children.map(child => [getFrameFullName(child.frame.frameInfo), child]))
+    for (const child of node.children) {
+      const match = baseChildren.get(getFrameFullName(child.frame.frameInfo))
+      if (match) matchNodes(child, match)
+    }
+  }
+  matchNodes(profile.groupedCalltreeRoot, baseProfile.groupedCalltreeRoot)
   const currentFrameJoinKeys = new Set<string>()
   profile.forEachFrame(frame => {
+    if (frame.comparisonStatus === 'out') return
     currentFrameJoinKeys.add(getFrameFullName(frame.frameInfo))
     frame.setBaseWeights(0, 0)
     frame.comparisonStatus = 'new'
@@ -84,6 +105,7 @@ function attachBaseProfile(profile: Profile, baseProfile: Profile, frameIndexByJ
 
   const baseFramesByJoinKey = new Map<string, ProfileFrame>()
   baseProfile.forEachFrame(baseFrame => {
+    if (baseFrame.comparisonStatus === 'out') return
     const frameJoinKey = getFrameFullName(baseFrame.frameInfo)
     baseFramesByJoinKey.set(frameJoinKey, baseFrame)
   })
@@ -98,6 +120,7 @@ function attachBaseProfile(profile: Profile, baseProfile: Profile, frameIndexByJ
 
     const frame = profile.getOrCreateProfileFrame(frameIndex)
     frame.setBaseWeights(baseFrame.selfWeight, baseFrame.totalWeight)
+    frame.baseFrame = baseFrame
     frame.comparisonStatus = currentFrameJoinKeys.has(frameJoinKey) ? 'matched' : 'out'
   }
 }
@@ -113,6 +136,8 @@ async function importProfilesFromChunks(
 
     if (profileGroup == null) {
       profileGroup = new ProfileGroup(chunk.name ?? fileName ?? 'Profile')
+      profileGroup.subtitle = chunk.name || undefined
+      profileGroup.fileName = fileName || undefined
     }
 
     profileGroup.indexToView = chunk.activeProfileIndex ?? profileGroup.indexToView;

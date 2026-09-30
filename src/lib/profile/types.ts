@@ -17,6 +17,9 @@ function normalizeProfileName(name: string, tid: string): string {
 }
 
 export class ProfileGroup {
+  subtitle?: string
+  fileName?: string
+  baseProfileGroup?: ProfileGroup
   // A reference to metadata passed into profiles, so inside arrays can be replaced or pushed into
   readonly metadata: InputFormat.Metadata = { frames: [] }
   readonly profiles: Profile[] = []
@@ -117,6 +120,8 @@ export class HasWeights {
 export type FrameComparisonStatus = 'matched' | 'new' | 'out'
 
 export class ProfileFrame extends HasWeights {
+  hidden = false
+  baseFrame?: ProfileFrame
   static root = new ProfileFrame(0, { name: '(root)' }); // TODO Use NaN or anotehr invalid marker
 
   /**
@@ -159,6 +164,17 @@ export class ProfileFrame extends HasWeights {
 }
 
 export class CallTreeNode extends HasWeights {
+  hidden = false
+  baseNode?: CallTreeNode
+  // Derived nodes can combine several original call-path occurrences.
+  visibilitySources?: Set<CallTreeNode>
+
+  *visibleChildren(): IterableIterator<CallTreeNode> {
+    for (const child of this.children) {
+      if (child.hidden) yield* child.visibleChildren()
+      else yield child
+    }
+  }
 
   readonly children: CallTreeNode[] = [];
   private frozen = false;

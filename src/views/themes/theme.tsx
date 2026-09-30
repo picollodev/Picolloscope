@@ -28,6 +28,8 @@ export interface Theme {
   searchMatchSecondaryColor: string
 
   colorForBucket: (t: number) => Color
+  flamechartLabelColor: string
+  flamechartFadedLabelColor: string
   colorForBucketGLSL: string
 }
 

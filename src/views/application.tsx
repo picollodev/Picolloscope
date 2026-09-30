@@ -12,13 +12,13 @@ import { CanvasContext } from '../gl/canvas-context'
 import { Toolbar } from './toolbar'
 import { Theme, withTheme } from './themes/theme'
 import { ViewMode } from '../lib/view-mode'
-import { canUseXHR } from '../app-state'
+import { canUseXHR, hideNoiseAtom, diffViewAtom, profileGroupAtom, showTimeAtom } from '../app-state'
 import { ProfileGroupState } from '../app-state/profile-group'
 import { URLParams } from '../lib/url-params'
 import { StatelessComponent } from '../lib/preact-helpers'
 import { SandwichViewContainer } from './sandwich-view'
 import { CallTreeView } from './call-tree-view'
-import { importProfilesFromFile, importProfilesFromUrl } from '../lib/import'
+import { attachBaseProfileGroup, importProfilesFromFile, importProfilesFromUrl } from '../lib/import'
 import { enableTimelineView } from '../lib/features'
 import { MetadataFormatting } from '../lib/metadata-formatting'
 
@@ -243,7 +243,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
   onWindowKeyPress = async (ev: KeyboardEvent) => {
     if (ev.key === 'l' && enableTimelineView) {
       this.props.setViewMode(ViewMode.CHRONO_FLAME_CHART)
-    } else if (ev.key === 'f') {
+    } else if (ev.key === 'g') {
       this.props.setViewMode(ViewMode.LEFT_HEAVY_FLAME_GRAPH)
     } else if (ev.key === 's') {
       this.props.setViewMode(ViewMode.SANDWICH_VIEW)
@@ -258,12 +258,12 @@ export class Application extends StatelessComponent<ApplicationProps> {
           ? MetadataFormatting.FULL
           : this.props.metadataFormatting + 1
       this.props.setMetadataFormatting(nextFormatting)
-    } else if (ev.key === 'n' || ev.key === '.') {
+    } else if (ev.key === '.' || ev.key === '>') {
       const { activeProfileState } = this.props
       if (activeProfileState) {
         this.props.setProfileIndexToView(activeProfileState.index + 1)
       }
-    } else if (ev.key === 'p' || ev.key === ',') {
+    } else if (ev.key === ',' || ev.key === '<') {
       const { activeProfileState } = this.props
       if (activeProfileState) {
         this.props.setProfileIndexToView(activeProfileState.index - 1)
@@ -280,11 +280,56 @@ export class Application extends StatelessComponent<ApplicationProps> {
     input.click()
   }
 
+  private toggleDiff = () => {
+    const group = this.props.profileGroup?.source
+    if (!group) return
+    if (group.baseProfileGroup) {
+      diffViewAtom.set(!diffViewAtom.get())
+      return
+    }
+    if (this.isEmbedded()) return
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.addEventListener('change', () => {
+      const file = input.files?.item(0)
+      if (!file) return
+      this.loadProfile(async () => {
+        const base = await importProfilesFromFile(file, {
+          trimUnknownLeafs: this.props.urlParams.trimUnknownLeafs,
+          trimUnknownRoots: this.props.urlParams.trimUnknownRoots,
+        })
+        if (!base || base.profiles.length === 0) return base
+        attachBaseProfileGroup(group, base)
+        // Refresh profile-keyed caches after attachment adds comparison frames.
+        group.profiles.forEach((profile, index) => {
+          group.profiles[index] = profile.shallowClone()
+        })
+        diffViewAtom.set(true)
+        return group
+      })
+    })
+    input.click()
+  }
+
   private onWindowKeyDown = async (ev: KeyboardEvent) => {
-    // This has to be handled on key down in order to prevent the default page save action.
-    if (ev.key === 'o' && (ev.ctrlKey || ev.metaKey)) {
+    if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey ||
+        (ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)))) return
+    if (ev.key.toLowerCase() === 'h' && !ev.repeat && !ev.ctrlKey && !ev.metaKey && !ev.altKey &&
+        !(ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)))) {
+      hideNoiseAtom.set(!hideNoiseAtom.get())
+      ev.preventDefault()
+      return
+    }
+    if (ev.key === 'o') {
       ev.preventDefault()
       this.browseForFile()
+    } else if (ev.key === 't') {
+      ev.preventDefault()
+      showTimeAtom.set(!showTimeAtom.get())
+    } else if (ev.key.toLowerCase() === 'd') {
+      ev.preventDefault()
+      if (ev.shiftKey) profileGroupAtom.toggleComparisonInverted()
+      else this.toggleDiff()
     }
   }
 
@@ -461,7 +506,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
         className={css(style.root, dragActive && style.dragTargetRoot)}
       >
         {this.props.viewMode !== ViewMode.CALL_TREE && <GLCanvas setGLCanvas={this.props.setGLCanvas} canvasContext={this.props.canvasContext} theme={this.props.theme} />}
-        <Toolbar browseForFile={this.browseForFile} {...(this.props as ApplicationProps)} />
+        <Toolbar browseForFile={this.browseForFile} toggleDiff={this.toggleDiff} {...(this.props as ApplicationProps)} />
         <div className={css(style.contentContainer)}>{this.renderContent()}</div>
         {dragActive && <div className={css(style.dragTarget)} />}
       </div>

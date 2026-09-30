@@ -86,7 +86,7 @@ const frag = (colorForBucket: string) => `
       gl_FragColor = vec4(0, 0, 0, 0);
     } else {
       // Not on an edge. Draw the appropriate color.
-      gl_FragColor = vec4(colorForBucket(here.z), here.a);
+      gl_FragColor = vec4(colorForBucket((floor(here.z * 255.0 + 0.5) - 1.0) / 255.0), here.a);
     }
   }
 `

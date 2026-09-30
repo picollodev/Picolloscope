@@ -84,26 +84,14 @@ export const SearchView = memo(({numResults, resultIndex, selectNext, selectPrev
         selectPrevOrNextResult(ev)
       }
 
-      if (ev.key == 'f' && (ev.metaKey || ev.ctrlKey)) {
-        if (inputRef.current) {
-          // If the input is already focused, select all
-          inputRef.current.select()
-        }
-
-        // It seems like when an input is focused, the browser find menu pops
-        // up without this line. It seems like it's not sufficient to only
-        // preventDefault in the window keydown handler.
-        ev.preventDefault()
-      }
     },
     [setSearchIsActive, selectPrevOrNextResult],
   )
 
   useEffect(() => {
     const onWindowKeyDown = (ev: KeyboardEvent) => {
-      // Cmd+F or Ctrl+F open the search box
-      if (ev.key == 'f' && (ev.metaKey || ev.ctrlKey)) {
-        // Prevent the browser's search menu from appearing
+      if (ev.key === 'f' && !ev.ctrlKey && !ev.metaKey && !ev.altKey &&
+          !(ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)))) {
         ev.preventDefault()
 
         if (inputRef.current) {
@@ -131,8 +119,8 @@ export const SearchView = memo(({numResults, resultIndex, selectNext, selectPrev
   if (!searchIsActive) return null
 
   return (
-    <div className={css(style.searchView)} title='Search'>
-      <span className={css(style.icon)}>
+    <div className={css(style.searchView)}>
+      <span className={css(style.icon)} title='Find'>
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search-code-icon lucide-search-code"><path d="m13 13.5 2-2.5-2-2.5"/><path d="m21 21-4.3-4.3"/><path d="M9 8.5 7 11l2 2.5"/><circle cx="11" cy="11" r="8"/></svg>
       </span>
       <span className={css(style.inputContainer)}>
@@ -151,10 +139,10 @@ export const SearchView = memo(({numResults, resultIndex, selectNext, selectPrev
           <span className={css(style.resultCount)}>
             {resultIndex == null ? '?' : resultIndex + 1}/{numResults}
           </span>
-          <button className={css(style.icon, style.button)} onClick={selectPrev} title='Previous'>
+          <button className={css(style.icon, style.button)} onClick={selectPrev} title='Previous (Shift+Enter)'>
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-left-icon lucide-chevron-left"><path d="m15 18-6-6 6-6" /></svg>
           </button>
-          <button className={css(style.icon, style.button)} onClick={selectNext} title='Next'>
+          <button className={css(style.icon, style.button)} onClick={selectNext} title='Next (Enter)'>
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right-icon lucide-chevron-right"><path d="m9 18 6-6-6-6" /></svg>
           </button>
         </Fragment>

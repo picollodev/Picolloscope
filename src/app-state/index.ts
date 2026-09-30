@@ -5,8 +5,27 @@ import {ProfileGroupAtom} from './profile-group'
 import {Vec2} from '../lib/math'
 import {MetadataFormatting} from '../lib/metadata-formatting'
 
+function createStoredAtom<T extends boolean | number>(defaultValue: T, name: string, values: readonly T[]): Atom<T> {
+  const key = `speedscope-${name}`
+  let value = defaultValue
+  try {
+    const stored = window.localStorage.getItem(key)
+    value = values.find(candidate => String(candidate) === stored) ?? defaultValue
+  } catch {}
+  const atom = new Atom<T>(value, name)
+  atom.subscribe(() => {
+    try {
+      window.localStorage.setItem(key, String(atom.get()))
+    } catch {}
+  })
+  return atom
+}
+
 // True if recursion should be flattened when viewing flamegraphs
-export const flattenRecursionAtom = new Atom<boolean>(false, 'flattenRecursion')
+export const flattenRecursionAtom = createStoredAtom<boolean>(false, 'flattenRecursion', [false, true])
+export const hideNoiseAtom = createStoredAtom<boolean>(true, 'hideNoise', [false, true])
+export const diffViewAtom = new Atom<boolean>(true, 'diffView')
+export const showTimeAtom = createStoredAtom<boolean>(false, 'showTime', [false, true])
 
 const metadataFormattingStorageKey = 'speedscope-metadata-formatting'
 
@@ -42,7 +61,12 @@ export const searchIsActiveAtom = new Atom<boolean>(false, 'searchIsActive')
 export const searchQueryAtom = new Atom<string>('', 'searchQueryAtom')
 
 // Which top-level view should be displayed
-export const viewModeAtom = new Atom<ViewMode>(ViewMode.LEFT_HEAVY_FLAME_GRAPH, 'viewMode')
+export const viewModeAtom = createStoredAtom<ViewMode>(ViewMode.LEFT_HEAVY_FLAME_GRAPH, 'viewMode', [
+  ViewMode.CHRONO_FLAME_CHART,
+  ViewMode.LEFT_HEAVY_FLAME_GRAPH,
+  ViewMode.SANDWICH_VIEW,
+  ViewMode.CALL_TREE,
+])
 
 // The top-level profile group from which most other data will be derived
 export const profileGroupAtom = new ProfileGroupAtom(null, 'profileGroup')

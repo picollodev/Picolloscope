@@ -9,7 +9,7 @@ import {CanvasContext} from '../gl/canvas-context'
 import {cachedMeasureTextWidth} from '../lib/text-utils'
 import {Color} from '../lib/color'
 import {Theme} from './themes/theme'
-import {minimapMousePositionAtom} from '../app-state'
+import {minimapMousePositionAtom, showTimeAtom} from '../app-state'
 
 interface FlamechartMinimapViewProps {
   theme: Theme
@@ -142,7 +142,9 @@ export class FlamechartMinimapView extends Component<FlamechartMinimapViewProps,
       for (let x = Math.ceil(left / interval) * interval; x < right; x += interval) {
         // TODO(jlfwong): Ensure that labels do not overlap
         const pos = Math.round(configToPhysical.transformPosition(new Vec2(x, 0)).x)
-        const labelText = this.props.flamechart.formatValue(x)
+        const labelText = showTimeAtom.get()
+          ? this.props.flamechart.formatValue(x)
+          : this.props.flamechart.formatPercent(x)
         const textWidth = Math.ceil(cachedMeasureTextWidth(ctx, labelText))
 
         ctx.fillStyle = theme.fgPrimaryColor
@@ -174,11 +176,13 @@ export class FlamechartMinimapView extends Component<FlamechartMinimapViewProps,
   }
 
   componentDidMount() {
+    showTimeAtom.subscribe(this.renderCanvas)
     window.addEventListener('resize', this.onWindowResize)
     this.props.canvasContext.addBeforeFrameHandler(this.onBeforeFrame)
   }
 
   componentWillUnmount() {
+    showTimeAtom.unsubscribe(this.renderCanvas)
     window.removeEventListener('resize', this.onWindowResize)
     this.props.canvasContext.removeBeforeFrameHandler(this.onBeforeFrame)
   }

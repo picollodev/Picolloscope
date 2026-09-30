@@ -12,7 +12,7 @@ import {ProfileSearchResults} from '../lib/profile-search'
 import {BatchCanvasTextRenderer, BatchCanvasRectRenderer} from '../lib/canvas-2d-batch-renderers'
 import {Color} from '../lib/color'
 import {Theme} from './themes/theme'
-import {minimapMousePositionAtom} from '../app-state'
+import {minimapMousePositionAtom, showTimeAtom} from '../app-state'
 import {MetadataFormatting} from '../lib/metadata-formatting'
 
 interface FlamechartFrameLabel {
@@ -329,8 +329,8 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
 
     matchedFrameBatch.fill(ctx, theme.searchMatchPrimaryColor)
     matchedTextHighlightBatch.fill(ctx, theme.searchMatchSecondaryColor)
-    fadedLabelBatch.fill(ctx, theme.fgSecondaryColor)
-    labelBatch.fill(ctx, this.props.searchResults != null ? theme.searchMatchTextColor : theme.fgPrimaryColor)
+    fadedLabelBatch.fill(ctx, theme.flamechartFadedLabelColor)
+    labelBatch.fill(ctx, this.props.searchResults != null ? theme.searchMatchTextColor : theme.flamechartLabelColor)
     indirectlySelectedOutlineBatch.stroke(ctx, theme.selectionSecondaryColor, frameOutlineWidth)
     directlySelectedOutlineBatch.stroke(ctx, theme.selectionPrimaryColor, frameOutlineWidth)
     hoveredFrameOutlineBatch.stroke(ctx, theme.selectionSecondaryColor, window.devicePixelRatio)
@@ -394,7 +394,9 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
       for (let x = Math.ceil(left / interval) * interval; x < right; x += interval) {
         // TODO(jlfwong): Ensure that labels do not overlap
         const pos = Math.round(configToPhysical.transformPosition(new Vec2(x, 0)).x)
-        const labelText = this.props.flamechart.formatValue(x)
+        const labelText = showTimeAtom.get()
+          ? this.props.flamechart.formatValue(x)
+          : this.props.flamechart.formatPercent(x)
         const textWidth = cachedMeasureTextWidth(ctx, labelText)
         ctx.fillStyle = theme.fgPrimaryColor
         ctx.fillText(labelText, pos - textWidth - labelPaddingPx, y + labelPaddingPx)
@@ -823,11 +825,13 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
     }
   }
   componentDidMount() {
+    showTimeAtom.subscribe(this.renderCanvas)
     this.props.canvasContext.addBeforeFrameHandler(this.onBeforeFrame)
     window.addEventListener('resize', this.onWindowResize)
     window.addEventListener('keydown', this.onWindowKeyPress)
   }
   componentWillUnmount() {
+    showTimeAtom.unsubscribe(this.renderCanvas)
     this.props.canvasContext.removeBeforeFrameHandler(this.onBeforeFrame)
     window.removeEventListener('resize', this.onWindowResize)
     window.removeEventListener('keydown', this.onWindowKeyPress)

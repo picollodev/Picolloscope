@@ -6,6 +6,8 @@ import {ZIndex, Sizes, FontSize} from './style'
 import {fuzzyMatchStrings} from '../lib/fuzzy-find'
 import {sortBy} from '../lib/utils'
 import {useTheme, withTheme} from './themes/theme'
+import {showTimeAtom} from '../app-state'
+import {useAtom} from '../lib/atom'
 
 enum SortField {
   NAME = 'name',
@@ -77,6 +79,7 @@ export function ProfileSelectRow({
   indexInFilteredListView,
 }: ProfileSelectRowProps) {
   const style = getStyle(useTheme())
+  const showTime = useAtom(showTimeAtom)
 
   const onMouseUp = useCallback(() => {
     closeProfileSelect()
@@ -114,7 +117,7 @@ export function ProfileSelectRow({
     >
       <td className={css(style.indexCell)}>{indexInProfileGroup + 1}</td>
       <td className={css(style.nameCell)}>{highlighted}</td>
-      <td className={css(style.weightCell)}>{profile.formatValue(weight)}</td>
+      {showTime && <td className={css(style.weightCell)}>{profile.formatValue(weight)}</td>}
     </tr>
   )
 }

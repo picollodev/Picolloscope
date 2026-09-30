@@ -1,4 +1,4 @@
-import {h, JSX, ComponentChild, ComponentChildren} from 'preact'
+import {h, JSX, ComponentChild, ComponentChildren, Fragment} from 'preact'
 import {StyleSheet, css} from 'aphrodite'
 import {Profile, ProfileFrame} from '../lib/profile'
 import {formatPercent} from '../lib/utils'
@@ -20,6 +20,8 @@ import {
   searchIsActiveAtom,
   searchQueryAtom,
   metadataFormattingAtom,
+  diffViewAtom,
+  showTimeAtom,
 } from '../app-state'
 import {useAtom} from '../lib/atom'
 import {ActiveProfileState} from '../app-state/active-profile-state'
@@ -42,9 +44,22 @@ interface HBarProps {
   perc: number
 }
 
-export function ProfileTotal({profile, weight, total}: {profile: Profile; weight: number; total: number}) {
+export function ProfileValueCell({profile, weight, total, barShare}: {profile: Profile; weight: number; total: number; barShare: number}) {
   const style = getStyle(useTheme())
-  return <span>{profile.formatValue(weight)} <span className={css(style.percentText)}>{formatPercent(total === 0 ? 0 : 100 * weight / total)}</span></span>
+  const showTime = useAtom(showTimeAtom)
+  return <Fragment>
+    {showTime && <Fragment>{profile.formatValue(weight)}{' '}</Fragment>}
+    <span className={css(style.percentText)}>{formatPercent(total === 0 ? 0 : 100 * weight / total)}</span>
+    <HBarDisplay perc={barShare} />
+  </Fragment>
+}
+
+export function ProfileTotal({profile, weight, total, barShare, inlineCell = false}: {profile: Profile; weight: number; total: number; barShare: number; inlineCell?: boolean}) {
+  const style = getStyle(useTheme())
+  const showTime = useAtom(showTimeAtom)
+  return <span className={inlineCell ? css(style.numericCell, !showTime && style.shareCell, style.inlineNumericCell) : undefined}>
+    <ProfileValueCell profile={profile} weight={weight} total={total} barShare={barShare} />
+  </span>
 }
 
 function HBarDisplay(props: HBarProps) {
@@ -85,6 +100,7 @@ interface ProfileTableRowViewProps {
   profile: Profile
   selectedFrame: ProfileFrame | null
   setSelectedFrame: (f: ProfileFrame) => void
+  onMiddleClick?: (frame: ProfileFrame) => void
   getCSSColorForFrame: (frame: ProfileFrame) => string
   getDisplayName: (frame: ProfileFrame) => string
   setHoveredFrame: (frame: ProfileFrame, event: MouseEvent) => void
@@ -92,23 +108,38 @@ interface ProfileTableRowViewProps {
 }
 
 function formatWeightChange(frame: ProfileFrame, weight: number, baseWeight: number): string {
-  if (frame.comparisonStatus === 'new') return ' new'
-  if (frame.comparisonStatus === 'out') return ' out'
-
-  if (baseWeight === 0) {
-    if (weight === 0) return ' 0.0%'
-    return weight > 0 ? '+>10k%' : '-100%'
+  if (frame.comparisonStatus === 'new') return '   new'
+  if (frame.comparisonStatus === 'out') return '   out'
+  const delta = baseWeight === 0 ? (weight === 0 ? 0 : Infinity) : 100 * (weight - baseWeight) / baseWeight
+  const magnitude = Math.abs(delta)
+  let value = magnitude >= 10000 ? '>10k' : magnitude >= 1000 ? `${(magnitude / 1000).toFixed(1)}k`
+    : magnitude >= 100 ? magnitude.toFixed(0) : magnitude >= 10 ? magnitude.toFixed(1) : magnitude.toFixed(2)
+  if (value.length > 4) {
+    value = value.endsWith('k') ? `${Number(value.slice(0, -1))}k` : Number(value).toFixed(magnitude >= 10 ? 0 : 1)
   }
-
-  const percentDelta = (100 * (weight - baseWeight)) / baseWeight
-  if (Math.abs(percentDelta) < 0.05) return ' 0.0%'
-  if (percentDelta >= 10000) return '+>10k%'
-  if (percentDelta >= 1000) return `+${(percentDelta / 1000).toFixed(1)}k%`
-  if (Math.abs(percentDelta) >= 100) return `${percentDelta > 0 ? '+' : ''}${percentDelta.toFixed(0)}%`
-  return `${percentDelta > 0 ? '+' : ''}${percentDelta.toFixed(1)}%`
+  return `${delta > 0 ? '+' : delta < 0 ? '-' : ' '}${value.padStart(4)}%`
 }
 
-function highlightRanges(text: string, ranges: [number, number][], highlightedClassName: string): JSX.Element {
+function formatBasisPointChange(delta: number): string {
+  const value = delta > 1000 ? '+>1k' : delta < -1000 ? '->1k' : `${delta > 0 ? '+' : ''}${delta}`
+  return `${value}bp`
+}
+
+function ProfileDeltaCell({profile, frame, weight, baseWeight}: {profile: Profile; frame: ProfileFrame; weight: number; baseWeight: number}) {
+  const style = getStyle(useTheme())
+  const showTime = useAtom(showTimeAtom)
+  return <Fragment>
+    {showTime && <Fragment>
+      <span className={css(style.deltaValue)}>{profile.formatValue(weight - baseWeight)}</span>{'|'}
+      <span className={css(style.relativeDelta)}>{formatWeightChange(frame, weight, baseWeight)}</span>{' '}
+    </Fragment>}
+    <span className={css(style.basisPointDelta)}>{formatBasisPointChange(profile.getWeightShareBasisPointDelta(weight, baseWeight))}</span>
+  </Fragment>
+}
+
+export function HighlightedText({text, ranges, selected = false}: {text: string; ranges: [number, number][]; selected?: boolean}): JSX.Element {
+  const style = getStyle(useTheme())
+  const highlightedClassName = css(style.matched, selected && style.matchedSelected)
   const spans: ComponentChild[] = []
   let last = 0
   for (let range of ranges) {
@@ -129,24 +160,19 @@ const ProfileTableRowView = ({
   index,
   selectedFrame,
   setSelectedFrame,
+  onMiddleClick,
   getCSSColorForFrame,
   getDisplayName,
   setHoveredFrame,
   clearHoveredFrame,
 }: ProfileTableRowViewProps) => {
   const style = getStyle(useTheme())
+  const showDiff = useAtom(diffViewAtom) && profile.hasBaseProfile
+  const showTime = useAtom(showTimeAtom)
 
   const totalWeight = frame.totalWeight
   const selfWeight = frame.selfWeight
   const totalNonIdleWeight = denominator
-  const totalPerc = (100.0 * totalWeight) / totalNonIdleWeight
-  const selfPerc = (100.0 * selfWeight) / totalNonIdleWeight
-  const totalBasisPointDelta = profile.hasBaseProfile
-    ? profile.getWeightShareBasisPointDelta(totalWeight, frame.baseTotalWeight!)
-    : 0
-  const selfBasisPointDelta = profile.hasBaseProfile
-    ? profile.getWeightShareBasisPointDelta(selfWeight, frame.baseSelfWeight!)
-    : 0
 
   const selected = frame === selectedFrame
 
@@ -156,36 +182,37 @@ const ProfileTableRowView = ({
     <tr
       key={`${index}`}
       onClick={setSelectedFrame.bind(null, frame)}
+      onMouseDown={onMiddleClick ? event => { if (event.button === 1) event.preventDefault() } : undefined}
+      onAuxClick={onMiddleClick ? event => {
+        if (event.button === 1) {
+          event.preventDefault()
+          onMiddleClick(frame)
+        }
+      } : undefined}
       onMouseMove={event => setHoveredFrame(frame, event)}
       onMouseLeave={clearHoveredFrame}
       className={css(style.tableRow, index % 2 == 0 && style.tableRowEven, selected && style.tableRowSelected)}
     >
-      <td className={css(style.numericCell)}>
-        <ProfileTotal profile={profile} weight={totalWeight} total={totalNonIdleWeight} />
-        <HBarDisplay perc={totalPerc} />
+      <td className={css(style.numericCell, !showTime && style.shareCell)}>
+        <ProfileValueCell profile={profile} weight={totalWeight} total={totalNonIdleWeight} barShare={totalNonIdleWeight === 0 ? 0 : 100 * totalWeight / totalNonIdleWeight} />
       </td>
-      {profile.hasBaseProfile && (
-        <td className={css(style.numericCell, style.deltaCell)}>
-          <span className={css(style.deltaValue)}>{profile.formatValue(frame.totalWeightDelta!)}</span>{'|'}
-          <span className={css(style.relativeDelta)}>{formatWeightChange(frame, totalWeight, frame.baseTotalWeight!)}</span>{' '}
-          <span className={css(style.basisPointDelta)}>{totalBasisPointDelta} bp</span>
+      {showDiff && (
+        <td className={css(style.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)}>
+          <ProfileDeltaCell profile={profile} frame={frame} weight={totalWeight} baseWeight={frame.baseTotalWeight!} />
         </td>
       )}
-      <td className={css(style.numericCell)}>
-        {profile.formatValue(selfWeight)} <span className={css(style.percentText)}>{formatPercent(selfPerc)}</span>
-        <HBarDisplay perc={selfPerc} />
+      <td className={css(style.numericCell, !showTime && style.shareCell)}>
+        <ProfileValueCell profile={profile} weight={selfWeight} total={totalNonIdleWeight} barShare={totalWeight === 0 ? 0 : 100 * selfWeight / totalWeight} />
       </td>
-      {profile.hasBaseProfile && (
-        <td className={css(style.numericCell, style.deltaCell)}>
-          <span className={css(style.deltaValue)}>{profile.formatValue(frame.selfWeightDelta!)}</span>{'|'}
-          <span className={css(style.relativeDelta)}>{formatWeightChange(frame, selfWeight, frame.baseSelfWeight!)}</span>{' '}
-          <span className={css(style.basisPointDelta)}>{selfBasisPointDelta} bp</span>
+      {showDiff && (
+        <td className={css(style.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)}>
+          <ProfileDeltaCell profile={profile} frame={frame} weight={selfWeight} baseWeight={frame.baseSelfWeight!} />
         </td>
       )}
       <td className={css(style.textCell)}>
         <ColorChit color={getCSSColorForFrame(frame)} />
         {matchedRanges
-          ? highlightRanges(getDisplayName(frame), matchedRanges, css(style.matched, selected && style.matchedSelected))
+          ? <HighlightedText text={getDisplayName(frame)} ranges={matchedRanges} selected={selected} />
           : getDisplayName(frame)}
       </td>
     </tr>
@@ -200,6 +227,7 @@ interface ProfileTableViewProps {
   getCSSColorForFrame: (frame: ProfileFrame) => string
   sortMethod: SortMethod
   setSelectedFrame: (frame: ProfileFrame | null) => void
+  onMiddleClick?: (frame: ProfileFrame) => void
   setSortMethod: (sortMethod: SortMethod) => void
   searchQuery: string
   searchIsActive: boolean
@@ -214,12 +242,17 @@ export const ProfileTableView = memo(
     setSortMethod,
     selectedFrame,
     setSelectedFrame,
+    onMiddleClick,
     getCSSColorForFrame,
     searchQuery,
     searchIsActive,
   }: ProfileTableViewProps) => {
     const style = getStyle(useTheme())
     const metadataFormatting = useAtom(metadataFormattingAtom)
+    const showDiff = useAtom(diffViewAtom) && profile.hasBaseProfile
+    const showTime = useAtom(showTimeAtom)
+    const sortField = !showDiff && sortMethod.field === SortField.TOTAL_DELTA ? SortField.TOTAL
+      : !showDiff && sortMethod.field === SortField.SELF_DELTA ? SortField.SELF : sortMethod.field
     const getDisplayName = useCallback(
       (frame: ProfileFrame) => frame.getDisplayName(metadataFormatting),
       [metadataFormatting],
@@ -236,7 +269,7 @@ export const ProfileTableView = memo(
       (field: SortField, ev: MouseEvent) => {
         ev.preventDefault()
 
-        if (sortMethod.field == field) {
+        if (sortField == field) {
           // Toggle
           setSortMethod({
             field,
@@ -265,7 +298,7 @@ export const ProfileTableView = memo(
           }
         }
       },
-      [sortMethod, setSortMethod],
+      [sortMethod, sortField, setSortMethod],
     )
 
 
@@ -278,19 +311,19 @@ export const ProfileTableView = memo(
           const frame = tableData.rowList[i]
           const match = tableData.getSearchMatchForFrame(frame)
           rows.push(
-            ProfileTableRowView({
-              frame,
-              matchedRanges: match == null ? null : match,
-              index: i,
-              profile: profile,
-              totalWeight,
-              selectedFrame: selectedFrame,
-              setSelectedFrame: setSelectedFrame,
-              getCSSColorForFrame: getCSSColorForFrame,
-              getDisplayName,
-              setHoveredFrame,
-              clearHoveredFrame,
-            }),
+            <ProfileTableRowView key={i}
+              frame={frame}
+              matchedRanges={match == null ? null : match}
+              index={i}
+              profile={profile}
+              totalWeight={totalWeight}
+              selectedFrame={selectedFrame}
+              setSelectedFrame={setSelectedFrame}
+              onMiddleClick={onMiddleClick}
+              getCSSColorForFrame={getCSSColorForFrame}
+              getDisplayName={getDisplayName}
+              setHoveredFrame={setHoveredFrame}
+              clearHoveredFrame={clearHoveredFrame} />,
           )
         }
 
@@ -318,6 +351,7 @@ export const ProfileTableView = memo(
         profile,
         selectedFrame,
         setSelectedFrame,
+        onMiddleClick,
         getCSSColorForFrame,
         getDisplayName,
         setHoveredFrame,
@@ -338,33 +372,31 @@ export const ProfileTableView = memo(
     const onTotalDeltaClick = useCallback((ev: MouseEvent) => onSortClick(SortField.TOTAL_DELTA, ev), [onSortClick])
     const onSelfClick = useCallback((ev: MouseEvent) => onSortClick(SortField.SELF, ev), [onSortClick])
     const onSelfDeltaClick = useCallback((ev: MouseEvent) => onSortClick(SortField.SELF_DELTA, ev), [onSortClick])
-    const onSymbolNameClick = useCallback((ev: MouseEvent) => onSortClick(SortField.SYMBOL_NAME, ev), [onSortClick])
 
     return (
       <div className={css(commonStyle.vbox, style.profileTableView)} ref={container}>
         <ProfileTableHeader>
-              <th className={css(style.numericHeader)} onClick={onTotalClick}>
-                <SortIcon activeDirection={sortMethod.field === SortField.TOTAL ? sortMethod.direction : null} />
+              <th className={css(style.numericHeader, !showTime && style.shareCell)} onClick={onTotalClick}>
+                <SortIcon activeDirection={sortField === SortField.TOTAL ? sortMethod.direction : null} />
                 Total
               </th>
-              {profile.hasBaseProfile && (
-                <th className={css(style.numericHeader, style.deltaCell)} onClick={onTotalDeltaClick}>
+              {showDiff && (
+                <th className={css(style.numericHeader, style.deltaCell, !showTime && style.shareDeltaCell)} onClick={onTotalDeltaClick}>
                   <SortIcon activeDirection={sortMethod.field === SortField.TOTAL_DELTA ? sortMethod.direction : null} />
                   Δ Total
                 </th>
               )}
-              <th className={css(style.numericHeader)} onClick={onSelfClick}>
-                <SortIcon activeDirection={sortMethod.field === SortField.SELF ? sortMethod.direction : null} />
+              <th className={css(style.numericHeader, !showTime && style.shareCell)} onClick={onSelfClick}>
+                <SortIcon activeDirection={sortField === SortField.SELF ? sortMethod.direction : null} />
                 Self
               </th>
-              {profile.hasBaseProfile && (
-                <th className={css(style.numericHeader, style.deltaCell)} onClick={onSelfDeltaClick}>
+              {showDiff && (
+                <th className={css(style.numericHeader, style.deltaCell, !showTime && style.shareDeltaCell)} onClick={onSelfDeltaClick}>
                   <SortIcon activeDirection={sortMethod.field === SortField.SELF_DELTA ? sortMethod.direction : null} />
                   Δ Self
                 </th>
               )}
-              <th className={css(style.textCell)} onClick={onSymbolNameClick}>
-                <SortIcon activeDirection={sortMethod.field === SortField.SYMBOL_NAME ? sortMethod.direction : null} />
+              <th className={css(style.textCell)}>
                 Symbol Name
               </th>
         </ProfileTableHeader>
@@ -451,7 +483,8 @@ const getStyle = withTheme(theme =>
       overflow: 'hidden',
       whiteSpace: 'nowrap',
       position: 'relative',
-      textAlign: 'center',
+      textAlign: 'right',
+      paddingLeft: Sizes.FRAME_HEIGHT / 4,
       paddingRight: Sizes.FRAME_HEIGHT / 2,
       width: 5 * Sizes.FRAME_HEIGHT,
       minWidth: 5 * Sizes.FRAME_HEIGHT,
@@ -462,13 +495,26 @@ const getStyle = withTheme(theme =>
       whiteSpace: 'nowrap',
       position: 'relative',
       textAlign: 'right',
+      paddingLeft: Sizes.FRAME_HEIGHT / 4,
       paddingRight: Sizes.FRAME_HEIGHT / 2,
       width: 5 * Sizes.FRAME_HEIGHT,
       minWidth: 5 * Sizes.FRAME_HEIGHT,
     },
+    inlineNumericCell: {
+      display: 'inline-block',
+      verticalAlign: 'top',
+    },
+    shareCell: {
+      width: '8ch',
+      minWidth: '8ch',
+    },
     deltaCell: {
-      width: '23ch',
-      minWidth: '23ch',
+      width: '24ch',
+      minWidth: '24ch',
+    },
+    shareDeltaCell: {
+      width: '8ch',
+      minWidth: '8ch',
     },
     deltaValue: {
       display: 'inline-block',
@@ -479,11 +525,13 @@ const getStyle = withTheme(theme =>
       display: 'inline-block',
       width: '6ch',
       textAlign: 'left',
+      whiteSpace: 'pre',
     },
     basisPointDelta: {
       display: 'inline-block',
-      width: '6ch',
+      width: '8ch',
       textAlign: 'right',
+      whiteSpace: 'pre',
     },
     percentText: {
       display: 'inline-block',

@@ -8,14 +8,15 @@ import { Profile } from '../lib/profile'
 import { objectsHaveShallowEquality } from '../lib/utils'
 import { colorSchemeToSvg, useTheme, withTheme } from './themes/theme'
 import { ViewMode } from '../lib/view-mode'
-import { viewModeAtom } from '../app-state'
-import { ProfileGroupState } from '../app-state/profile-group'
+import { viewModeAtom, diffViewAtom, profileGroupAtom, showTimeAtom } from '../app-state'
+import { ProfileGroupState, getProfileGroupToView } from '../app-state/profile-group'
 import { colorSchemeAtom } from '../app-state/color-scheme'
 import { useAtom } from '../lib/atom'
 import { enableTimelineView } from '../lib/features'
 
 interface ToolbarProps extends ApplicationProps {
   browseForFile(): void
+  toggleDiff(): void
 }
 
 const keyboardShortcuts = [
@@ -23,17 +24,21 @@ const keyboardShortcuts = [
   { keys: '-', action: 'Zoom out' },
   { keys: '0', action: 'Zoom out to see the entire profile' },
   { keys: 'arrow keys', action: 'Pan around the profile' },
-  ...(enableTimelineView ? [{ keys: 'l', action: 'Switch to the Timeline view' }] : []),
-  { keys: 'f', action: 'Switch to the Flamegraph view' },
-  { keys: 's', action: 'Switch to the Sandwich view' },
-  { keys: 'c', action: 'Switch to the Call tree view' },
-  { keys: 'r', action: 'Collapse recursion in the flamegraphs' },
-  { keys: 'm', action: 'Cycle method name formatting' },
-  { keys: 'n or .', action: 'Go to next profile/thread if one is available' },
-  { keys: 'p or ,', action: 'Go to previous profile/thread if one is available' },
-  { keys: 't', action: 'Open the profile/thread selector if available' },
-  { keys: 'Ctrl/Cmd + O', action: 'Open a new profile' },
-  { keys: 'Ctrl/Cmd + F', action: 'Open search. While open, Enter and Shift+Enter cycle through results' },
+  ...(enableTimelineView ? [{ keys: 'l', action: <Fragment>Switch to the Time<b style={{fontWeight: 'bold'}}>l</b>ine view</Fragment> }] : []),
+  { keys: 'g', action: <Fragment>Switch to the Flame<b style={{fontWeight: 'bold'}}>g</b>raph view</Fragment> },
+  { keys: 's', action: <Fragment>Switch to the <b style={{fontWeight: 'bold'}}>S</b>andwich view</Fragment> },
+  { keys: 'c', action: <Fragment>Switch to the <b style={{fontWeight: 'bold'}}>C</b>all tree view</Fragment> },
+  { keys: 'h', action: <Fragment>Toggle <b style={{fontWeight: 'bold'}}>h</b>iding zero and trivial roots</Fragment> },
+  { keys: 't', action: <Fragment>Toggle <b style={{fontWeight: 'bold'}}>t</b>ime details</Fragment> },
+  { keys: 'r', action: <Fragment>Toggle <b style={{fontWeight: 'bold'}}>r</b>ecursion collapse</Fragment> },
+  { keys: 'm', action: <Fragment>Cycle <b style={{fontWeight: 'bold'}}>m</b>ethod name formatting</Fragment> },
+  { keys: '. or >', action: 'Go to next profile/thread if one is available' },
+  { keys: ', or <', action: 'Go to previous profile/thread if one is available' },
+  { keys: 'p', action: <Fragment>Open the <b style={{fontWeight: 'bold'}}>p</b>rofile/thread selector if available</Fragment> },
+  { keys: 'o', action: <Fragment><b style={{fontWeight: 'bold'}}>O</b>pen a new profile</Fragment> },
+  { keys: 'd', action: <Fragment>Open a base profile for <b style={{fontWeight: 'bold'}}>d</b>iff</Fragment> },
+  { keys: 'shift+d', action: 'Invert comparison' },
+  { keys: 'f', action: <Fragment><b style={{fontWeight: 'bold'}}>F</b>ind a symbol</Fragment> },
 ]
 
 const licenseLinks = [
@@ -117,7 +122,13 @@ const getCachedProfileList = (() => {
 function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
   const style = getStyle(useTheme())
 
-  const { activeProfileState, profileGroup } = props
+  const { activeProfileState } = props
+  const diffView = useAtom(diffViewAtom)
+  const showTime = useAtom(showTimeAtom)
+  const profileGroup = getProfileGroupToView(props.profileGroup, diffView)
+  const source = props.profileGroup?.source
+  const showComparison = diffView && !!source?.baseProfileGroup
+  const inverted = !!props.profileGroup?.comparisonInverted
   const profiles = getCachedProfileList(profileGroup)
   const [profileSelectShown, setProfileSelectShown] = useState(false)
 
@@ -131,20 +142,7 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
 
   useEffect(() => {
     const onWindowKeyPress = (ev: KeyboardEvent) => {
-      if (ev.key === 't') {
-        ev.preventDefault()
-        setProfileSelectShown(true)
-      }
-    }
-    window.addEventListener('keypress', onWindowKeyPress)
-    return () => {
-      window.removeEventListener('keypress', onWindowKeyPress)
-    }
-  }, [setProfileSelectShown])
-
-  useEffect(() => {
-    const onWindowKeyPress = (ev: KeyboardEvent) => {
-      if (ev.key === 't') {
+      if (ev.key === 'p') {
         ev.preventDefault()
         setProfileSelectShown(true)
       }
@@ -158,12 +156,20 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
   if (activeProfileState && profileGroup && profiles) {
     const profile = activeProfileState.profile
     const profileName = profile.displayName
-    const title = profileGroup.name === profile.name ? profileName : `${profileGroup.name} | ${profileName}`
+    const title = props.urlParams.title || (profileGroup.name === profile.name ? profileName : `${profileGroup.name} | ${profileName}`)
+    const base = source?.baseProfileGroup
+    const explicitTitles = showComparison && !!props.urlParams.title && !!props.urlParams.baseTitle && props.urlParams.title !== props.urlParams.baseTitle
+    const useSubtitles = source?.subtitle && base?.subtitle && source.subtitle !== base.subtitle
+    const currentFileName = source?.fileName?.replace(/\.pcl$/i, '')
+    const baseFileName = base?.fileName?.replace(/\.pcl$/i, '')
+    const useFileNames = currentFileName && baseFileName && currentFileName !== baseFileName
+    const currentSubtitle = explicitTitles ? props.urlParams.title : useSubtitles ? source.subtitle : useFileNames ? currentFileName : 'current'
+    const baseSubtitle = explicitTitles ? props.urlParams.baseTitle : useSubtitles ? base.subtitle : useFileNames ? baseFileName : 'base'
     const totalNonIdleWeight = profile.formatValue(profile.getTotalNonIdleWeight())
     const profileSummary = (
       <Fragment>
-        {title}{' '}
-        <span className={css(style.toolbarProfileWeight)}>{totalNonIdleWeight}</span>
+        {!explicitTitles && <Fragment>{title}{' '}</Fragment>}
+        {showTime && <span className={css(style.toolbarProfileWeight)}>{totalNonIdleWeight}</span>}
       </Fragment>
     )
     const content =
@@ -180,7 +186,21 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
 
     return (
       <div className={css(style.toolbarCenterHoverArea)} onMouseLeave={closeProfileSelect}>
-        <div className={css(style.toolbarCenterText)}>{content}</div>
+        <div className={css(style.toolbarCenterText)}>
+          {!explicitTitles && content}
+          {showComparison && <span>
+            {!explicitTitles && ' ['}{inverted ? baseSubtitle : currentSubtitle}
+            <button type='button'
+              className={css(style.toolbarTab, style.comparisonToggle, inverted && style.toolbarTabActive)}
+              onClick={profileGroupAtom.toggleComparisonInverted}
+              aria-label='Invert comparison' aria-pressed={inverted}
+              title={inverted ? 'Comparison is inverted (Shift+d)' : 'Invert comparison (Shift+d)'}>
+              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>
+            </button>
+            {inverted ? currentSubtitle : baseSubtitle}{!explicitTitles && ']'}
+          </span>}
+          {explicitTitles && <Fragment>{' '}{content}</Fragment>}
+        </div>
         {profileGroup.profiles.length > 1 && (
           <div style={{ display: profileSelectShown ? 'block' : 'none' }}>
             <ProfileSelect
@@ -248,6 +268,8 @@ function ToolbarRightContent(props: ToolbarProps & { openShortcuts(): void }) {
   const style = getStyle(useTheme())
   const colorScheme = useAtom(colorSchemeAtom)
   const embedded = props.urlParams.embedded === true
+  const diffView = useAtom(diffViewAtom)
+  const hasBase = !!props.profileGroup?.source.baseProfileGroup
 
   const importFile = (
     <div className={css(style.toolbarTab)} onClick={props.browseForFile} title='Open file'>
@@ -273,6 +295,13 @@ function ToolbarRightContent(props: ToolbarProps & { openShortcuts(): void }) {
 
   return (
     <Fragment>
+      {!embedded && props.profileGroup && <div
+        className={css(style.toolbarTab, hasBase && diffView && style.toolbarTabActive)}
+        onClick={props.toggleDiff} title={hasBase ? 'Toggle diff view (d)' : 'Open a base profile for diff (d)'}>
+        <span className={css(style.toolbarIcon)}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M9 10h6"/><path d="M12 13V7"/><path d="M9 17h6"/></svg>
+        </span>
+      </div>}
       {!embedded && importFile}
       {!embedded && colorSchemeToggle}
       {help}
@@ -398,6 +427,19 @@ const getStyle = withTheme(theme =>
       ':hover': {
         background: theme.selectionPrimaryColor,
       },
+    },
+    comparisonToggle: {
+      marginLeft: 4,
+      marginRight: 4,
+      padding: 0,
+      width: 16,
+      height: 16,
+      lineHeight: '16px',
+      justifyContent: 'center',
+      border: 0,
+      color: 'inherit',
+      cursor: 'pointer',
+      verticalAlign: 'middle',
     },
     toolbarIcon: {
       display: 'inline-flex',

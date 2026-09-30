@@ -88,6 +88,14 @@ export function zeroPad(s: string, width: number) {
   return new Array(Math.max(width - s.length, 0) + 1).join('0') + s
 }
 
+export function matchesPrefix(value: string, prefix: string): boolean {
+  return value === prefix || value.startsWith(`${prefix}.`)
+}
+
+export function isZeroPercent(weight: number, total: number): boolean {
+  return total === 0 || Number((100 * weight / total).toFixed(2)) === 0
+}
+
 export function formatPercent(percent: number) {
   if (percent >= 99.995)
     return `${percent.toFixed(1)}%`
@@ -164,4 +172,3 @@ export function memoizeByReference<T, U>(cb: (t: T) => U): (t: T) => U {
     }
   }
 }
-
