@@ -51,8 +51,12 @@ export class ProfileSearchResults {
     if (!this.matches) {
       this.matches = new Map()
       this.profile.forEachFrame(frame => {
-        const match = exactMatchStrings(frame.getDisplayName(this.metadataFormatting), this.searchQuery)
-        this.matches!.set(frame, match.length === 0 ? null : match)
+        const fullName = frame.getDisplayName(MetadataFormatting.FULL)
+        const match = exactMatchStrings(fullName, this.searchQuery)
+        // An empty range list is a match whose text is omitted by the display mode.
+        this.matches!.set(frame, match.length === 0 ? null
+          : this.metadataFormatting === MetadataFormatting.FULL ? match
+          : exactMatchStrings(frame.getDisplayName(this.metadataFormatting), this.searchQuery))
       })
     }
     return this.matches.get(frame) || null

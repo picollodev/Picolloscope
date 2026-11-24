@@ -1,0 +1,55 @@
+{
+  "matchedFrameIndices": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      4,
+      4
+    ],
+    [
+      5,
+      5
+    ],
+    [
+      11,
+      11
+    ]
+  ],
+  "unmatchedCurrentFrameIndices": [
+    3,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "unmatchedBaseFrameIndices": [
+    3,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "cases": {
+    "Exact": "Exact signature is consumed in the first pass.",
+    "Changed": "The second parameter changes; the identical String parameter permits a relaxed match.",
+    "NoShared": "Different parameter types, with no identical parameter, remain unmatched.",
+    "Overloads": "Consuming the exact overload leaves one relaxed pair; both share Int32 with the consumed overload.",
+    "Ambiguous": "All remaining overload pairs share Int32; no unambiguous pair exists.",
+    "Zero": "Different return types and no parameters prevent a relaxed match.",
+    "Modifier": "ref Int32 and out Int32 are not identical parameters.",
+    "DifferentModule": "An identical parameter does not allow matching across modules.",
+    "ExactZero": "An exact parameterless method still matches in the first pass."
+  }
+}

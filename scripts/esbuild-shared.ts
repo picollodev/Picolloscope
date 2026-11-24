@@ -9,8 +9,11 @@ export const buildOptions: esbuild.BuildOptions = {
   entryPoints: [
     entryPoint,
 
-    // Ensure that all of these files end up being discovered by esbuild and copied into the output directory
-    'assets/favicon.png',
+    // This is a kind of silly way to ensure that all of these files end up being
+    // discovered by esbuild and copied into the output directory
+    'assets/favicon-16x16.png',
+    'assets/favicon-32x32.png',
+    'assets/favicon.ico',
   ],
   entryNames: '[name]-[hash]',
   chunkNames: '[name]-[hash]',
@@ -83,7 +86,9 @@ export const generateIndexHtml = ({
   // scripts
   const scriptType = servingProtocol === 'file' ? '' : ' type="module"'
 
-  const faviconPath = getHashedFilePath('assets/favicon.png')
+  const favicon16x16Path = getHashedFilePath('assets/favicon-16x16.png')
+  const favicon32x32Path = getHashedFilePath('assets/favicon-32x32.png')
+  const faviconIcoPath = getHashedFilePath('assets/favicon.ico')
 
   const html = `<!DOCTYPE html>
 <html>
@@ -93,7 +98,9 @@ export const generateIndexHtml = ({
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
     <title>speedscope</title>
     <link rel="stylesheet" href="${path.basename(mainChunk.cssBundle!)}">
-    <link rel="icon" type="image/png" sizes="512x512" href="${faviconPath}">
+    <link rel="icon" type="image/png" sizes="32x32" href="${favicon32x32Path}">
+    <link rel="icon" type="image/png" sizes="16x16" href="${favicon16x16Path}">
+    <link rel="icon" type="image/x-icon" href="${faviconIcoPath}">
   </head>
   <body>
     <script src="${mainChunkName}"${scriptType}></script>

@@ -1,0 +1,373 @@
+{
+  "$schema": "https://picollo.dev/picolloscope/input-format-schema.json",
+  "name": "Artificial matching current",
+  "metadata": {
+    "frames": [
+      {
+        "name": "Matching.Cases.Entry() : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "Entry",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": []
+        }
+      },
+      {
+        "name": "Matching.Cases.Exact(System.Int32) : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "Exact",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": [
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Int32"
+              },
+              "modifier": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "Matching.Cases.Changed(System.String, System.Generic<Int64>) : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "Changed",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": [
+            {
+              "type": {
+                "namespace": "System",
+                "name": "String"
+              },
+              "modifier": 0
+            },
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Generic<Int64>"
+              },
+              "modifier": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "Matching.Cases.NoShared(System.Int32) : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "NoShared",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": [
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Int32"
+              },
+              "modifier": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "Matching.Cases.Overloads(System.Int32, System.String) : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "Overloads",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": [
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Int32"
+              },
+              "modifier": 0
+            },
+            {
+              "type": {
+                "namespace": "System",
+                "name": "String"
+              },
+              "modifier": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "Matching.Cases.Overloads(System.Int32, System.Generic<Int64>) : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "Overloads",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": [
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Int32"
+              },
+              "modifier": 0
+            },
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Generic<Int64>"
+              },
+              "modifier": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "Matching.Cases.Ambiguous(System.Int32, System.Int64) : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "Ambiguous",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": [
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Int32"
+              },
+              "modifier": 0
+            },
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Int64"
+              },
+              "modifier": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "Matching.Cases.Ambiguous(System.Int32, System.Boolean) : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "Ambiguous",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": [
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Int32"
+              },
+              "modifier": 0
+            },
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Boolean"
+              },
+              "modifier": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "Matching.Cases.Zero() : System.Int64",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "Zero",
+          "returnType": {
+            "namespace": "System",
+            "name": "Int64"
+          },
+          "parameters": []
+        }
+      },
+      {
+        "name": "Matching.Cases.Modifier(ref System.Int32) : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "Modifier",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": [
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Int32"
+              },
+              "modifier": 1
+            }
+          ]
+        }
+      },
+      {
+        "name": "Matching.Cases.DifferentModule(System.String, System.Int32) : System.Void",
+        "file": "Current.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "DifferentModule",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": [
+            {
+              "type": {
+                "namespace": "System",
+                "name": "String"
+              },
+              "modifier": 0
+            },
+            {
+              "type": {
+                "namespace": "System",
+                "name": "Int32"
+              },
+              "modifier": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "Matching.Cases.ExactZero() : System.Void",
+        "file": "Matching.dll",
+        "methodMetadata": {
+          "declaringType": {
+            "namespace": "Matching",
+            "name": "Cases"
+          },
+          "name": "ExactZero",
+          "returnType": {
+            "namespace": "System",
+            "name": "Void"
+          },
+          "parameters": []
+        }
+      }
+    ]
+  },
+  "profiles": [
+    {
+      "type": "sampled",
+      "name": "Matching",
+      "tid": "1",
+      "unit": "none",
+      "startValue": 0,
+      "endValue": 22,
+      "samples": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          0,
+          8
+        ],
+        [
+          0,
+          9
+        ],
+        [
+          0,
+          10
+        ],
+        [
+          0,
+          11
+        ]
+      ],
+      "weights": [
+        2
+      ]
+    }
+  ]
+}

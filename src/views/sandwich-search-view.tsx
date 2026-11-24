@@ -21,12 +21,12 @@ export const SandwichSearchView = memo(() => {
       selectPrev: () => {
         let index = resultIndex == null ? numResults - 1 : resultIndex - 1
         if (index < 0) index = numResults - 1
-        sandwichViewContext.setSelectedFrame(rowList[index])
+        sandwichViewContext.setSelectedFrame(rowList[index].current ?? rowList[index].base!)
       },
       selectNext: () => {
         let index = resultIndex == null ? 0 : resultIndex + 1
         if (index >= numResults) index = 0
-        sandwichViewContext.setSelectedFrame(rowList[index])
+        sandwichViewContext.setSelectedFrame(rowList[index].current ?? rowList[index].base!)
       },
     }
   }, [resultIndex, rowList, numResults, sandwichViewContext])

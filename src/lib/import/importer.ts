@@ -1,8 +1,8 @@
 import { readObjectsFromFile, readObjectsFromUrl } from './reader'
 import { InputFormat } from '../input-format-spec'
-import {CallTreeNode, Profile, ProfileFrame, ProfileGroup} from '../profile'
-import {getFrameFullName} from '../metadata-formatting'
+import {Profile, ProfileGroup} from '../profile'
 import {preserveFrameColorAssignments} from '../frame-colors'
+import {matchProfileFrames} from '../profile/frame-matching'
 
 export interface ImportOptions {
   trimUnknownLeafs?: boolean
@@ -38,45 +38,31 @@ export async function importProfilesFromUrl(
 export function attachBaseProfileGroup(profileGroup: ProfileGroup, baseProfileGroup: ProfileGroup): void {
   preserveFrameColorAssignments(profileGroup.metadata)
   preserveFrameColorAssignments(baseProfileGroup.metadata)
-  attachMatchingBaseProfiles(profileGroup, baseProfileGroup)
-  attachMatchingBaseProfiles(baseProfileGroup, profileGroup)
+  for (const [profile, baseProfile] of getMatchingProfiles(profileGroup.profiles, baseProfileGroup.profiles)) {
+    attachBaseProfile(profile, baseProfile)
+  }
   profileGroup.baseProfileGroup = baseProfileGroup
   baseProfileGroup.baseProfileGroup = profileGroup
 }
 
-function attachMatchingBaseProfiles(profileGroup: ProfileGroup, baseProfileGroup: ProfileGroup): void {
-  const profilesByName = new Map<string, Profile[]>()
-  const baseProfilesByName = new Map<string, Profile[]>()
-  const frameIndexByJoinKey = new Map<string, number>()
-
-  for (let frameIndex = 0; frameIndex < profileGroup.metadata.frames.length; frameIndex++) {
-    const frameInfo = profileGroup.metadata.frames[frameIndex]
-    const frameJoinKey = getFrameFullName(frameInfo)
-    frameIndexByJoinKey.set(frameJoinKey, frameIndex)
-  }
-
-  for (const profile of profileGroup.profiles) {
-    const matches = profilesByName.get(profile.name)
-    if (matches) matches.push(profile)
-    else profilesByName.set(profile.name, [profile])
-  }
-
-  for (const profile of baseProfileGroup.profiles) {
-    const matches = baseProfilesByName.get(profile.name)
-    if (matches) matches.push(profile)
-    else baseProfilesByName.set(profile.name, [profile])
-  }
-
-  for (const [name, profiles] of profilesByName) {
-    const baseProfiles = baseProfilesByName.get(name)
-    if (profiles.length === 1 && baseProfiles?.length === 1) {
-      attachBaseProfile(profiles[0], baseProfiles[0], frameIndexByJoinKey)
-      console.log(`Attached base profile "${baseProfiles[0].displayName}" to profile "${profiles[0].displayName}"`)
+function getMatchingProfiles(profiles: readonly Profile[], baseProfiles: readonly Profile[]): [Profile, Profile][] {
+  const uniqueProfiles = (profiles: readonly Profile[]) => {
+    const byName = new Map<string, Profile | null>()
+    for (const profile of profiles) {
+      byName.set(profile.name, byName.has(profile.name) ? null : profile)
     }
+    return byName
   }
+  const baseProfilesByName = uniqueProfiles(baseProfiles)
+  const pairs: [Profile, Profile][] = []
+  for (const [name, profile] of uniqueProfiles(profiles)) {
+    const baseProfile = baseProfilesByName.get(name)
+    if (profile && baseProfile) pairs.push([profile, baseProfile])
+  }
+  return pairs
 }
 
-function attachBaseProfile(profile: Profile, baseProfile: Profile, frameIndexByJoinKey: Map<string, number>): void {
+function attachBaseProfile(profile: Profile, baseProfile: Profile): void {
   if (profile.getWeightUnit() !== baseProfile.getWeightUnit()) {
     throw new Error(
       `Cannot compare profile "${profile.name}" with base profile using different weight unit: ` +
@@ -84,45 +70,16 @@ function attachBaseProfile(profile: Profile, baseProfile: Profile, frameIndexByJ
     )
   }
 
-  profile.setBaseTotalNonIdleWeight(baseProfile.getTotalNonIdleWeight())
+  // Matching annotations and links are computed once; original weights,
+  // metadata, samples, and trees remain unchanged.
+  const matches = matchProfileFrames(profile, baseProfile)
+  profile.frameMatches = baseProfile.frameMatches = matches
   profile.baseProfile = baseProfile
-  const matchNodes = (node: CallTreeNode, baseNode: CallTreeNode) => {
-    node.baseNode = baseNode
-    const baseChildren = new Map(baseNode.children.map(child => [getFrameFullName(child.frame.frameInfo), child]))
-    for (const child of node.children) {
-      const match = baseChildren.get(getFrameFullName(child.frame.frameInfo))
-      if (match) matchNodes(child, match)
-    }
-  }
-  matchNodes(profile.groupedCalltreeRoot, baseProfile.groupedCalltreeRoot)
-  const currentFrameJoinKeys = new Set<string>()
-  profile.forEachFrame(frame => {
-    if (frame.comparisonStatus === 'out') return
-    currentFrameJoinKeys.add(getFrameFullName(frame.frameInfo))
-    frame.setBaseWeights(0, 0)
-    frame.comparisonStatus = 'new'
-  })
-
-  const baseFramesByJoinKey = new Map<string, ProfileFrame>()
-  baseProfile.forEachFrame(baseFrame => {
-    if (baseFrame.comparisonStatus === 'out') return
-    const frameJoinKey = getFrameFullName(baseFrame.frameInfo)
-    baseFramesByJoinKey.set(frameJoinKey, baseFrame)
-  })
-
-  for (const [frameJoinKey, baseFrame] of baseFramesByJoinKey) {
-    let frameIndex = frameIndexByJoinKey.get(frameJoinKey)
-    if (frameIndex === undefined) {
-      frameIndex = profile.metadata.frames.length
-      profile.metadata.frames.push({...baseFrame.frameInfo})
-      frameIndexByJoinKey.set(frameJoinKey, frameIndex)
-    }
-
-    const frame = profile.getOrCreateProfileFrame(frameIndex)
-    frame.setBaseWeights(baseFrame.selfWeight, baseFrame.totalWeight)
-    frame.baseFrame = baseFrame
-    frame.comparisonStatus = currentFrameJoinKeys.has(frameJoinKey) ? 'matched' : 'out'
-  }
+  baseProfile.baseProfile = profile
+  profile.matchingDirection = 1
+  baseProfile.matchingDirection = -1
+  profile.setBaseTotalNonIdleWeight(baseProfile.getTotalNonIdleWeight())
+  baseProfile.setBaseTotalNonIdleWeight(profile.getTotalNonIdleWeight())
 }
 
 async function importProfilesFromChunks(

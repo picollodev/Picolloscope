@@ -15,9 +15,6 @@ import {
   objectsHaveShallowEquality,
 } from './utils'
 
-
-import * as jsc from 'jsverify'
-
 test('sortBy', () => {
   const ls = ['a3', 'b2', 'c1', 'd4']
   sortBy(ls, k => k.charCodeAt(1))

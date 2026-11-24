@@ -32,6 +32,8 @@ export enum ZIndex {
 }
 
 export const commonStyle = StyleSheet.create({
+  comparisonNew: {color: '#2da44e'},
+  comparisonOut: {color: '#f85149'},
   fillY: {
     height: '100%',
   },

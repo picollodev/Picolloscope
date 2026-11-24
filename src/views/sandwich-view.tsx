@@ -47,6 +47,10 @@ class SandwichView extends StatelessComponent<SandwichViewProps> {
     const style = getStyle(this.props.theme)
 
     const {selectedFrame} = this.props
+    const activeProfileState = this.props.activeProfileState
+    const selectedProfile = selectedFrame ? activeProfileState.profile.getFrameOwner(selectedFrame) : activeProfileState.profile
+    const panelState = selectedProfile === activeProfileState.profile
+      ? activeProfileState : {...activeProfileState, profile: selectedProfile}
     let flamegraphViews: JSX.Element | null = null
 
     if (selectedFrame) {
@@ -56,14 +60,14 @@ class SandwichView extends StatelessComponent<SandwichViewProps> {
             <div className={css(style.flamechartLabelParent)}>
               <div className={css(style.flamechartLabel)}>Callers</div>
             </div>
-            <InvertedCallerFlamegraphView glCanvas={this.props.glCanvas} activeProfileState={this.props.activeProfileState} />
+            <InvertedCallerFlamegraphView glCanvas={this.props.glCanvas} activeProfileState={panelState} />
           </div>
           <div className={css(style.divider)} />
           <div className={css(commonStyle.hbox, style.panZoomViewWraper)}>
             <div className={css(style.flamechartLabelParent, style.flamechartLabelParentBottom)}>
               <div className={css(style.flamechartLabel, style.flamechartLabelBottom)}>Callees</div>
             </div>
-            <CalleeFlamegraphView glCanvas={this.props.glCanvas} activeProfileState={this.props.activeProfileState} />
+            <CalleeFlamegraphView glCanvas={this.props.glCanvas} activeProfileState={panelState} />
           </div>
         </div>
       )
@@ -130,12 +134,9 @@ interface SandwichViewContainerProps {
   glCanvas: HTMLCanvasElement
 }
 
-interface SandwichViewContextData {
-  rowList: ProfileFrame[]
+interface SandwichViewContextData extends ReturnType<typeof useProfileTableData> {
   selectedFrame: ProfileFrame | null
   setSelectedFrame: (frame: ProfileFrame | null) => void
-  getIndexForFrame: (frame: ProfileFrame) => number | null
-  getSearchMatchForFrame: (frame: ProfileFrame) => [number, number][] | null
 }
 
 export const SandwichViewContext = createContext<SandwichViewContextData | null>(null)
@@ -155,16 +156,14 @@ export const SandwichViewContainer = memo((ownProps: SandwichViewContainerProps)
   const metadataFormatting = useAtom(metadataFormattingAtom)
   const profileSearchResults = useContext(ProfileSearchContext)
 
-  const selectedFrame = callerCallee ? callerCallee.selectedFrame : null
-
-  const {rowList, getIndexForFrame, getSearchMatchForFrame} = useProfileTableData(profile, tableSortMethod, metadataFormatting, profileSearchResults)
+  const tableData = useProfileTableData(profile, tableSortMethod, metadataFormatting, profileSearchResults)
+  const frame = callerCallee?.selectedFrame ?? null
+  const selectedFrame = frame && (tableData.showDiff || profile.getFrameOwner(frame) === profile) ? frame : null
 
   const contextData: SandwichViewContextData = {
-    rowList,
+    ...tableData,
     selectedFrame,
     setSelectedFrame,
-    getIndexForFrame,
-    getSearchMatchForFrame,
   }
 
   return (

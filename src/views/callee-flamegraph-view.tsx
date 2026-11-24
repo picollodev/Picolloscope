@@ -8,7 +8,7 @@ import {h} from 'preact'
 import {memo} from 'preact/compat'
 import {useTheme} from './themes/theme'
 import {FlamechartID} from '../app-state/profile-group'
-import {flattenRecursionAtom, glCanvasAtom, metadataFormattingAtom, profileGroupAtom, hideNoiseAtom, diffViewAtom} from '../app-state'
+import {flattenRecursionAtom, glCanvasAtom, metadataFormattingAtom, profileGroupAtom, hideNoiseAtom} from '../app-state'
 import {useAtom} from '../lib/atom'
 
 const getCalleeProfile = memoizeByShallowEquality<
@@ -27,13 +27,12 @@ const getCalleeFlamegraph = memoizeByShallowEquality<
   {
     calleeProfile: Profile
     hideNoise: boolean
-    showDiff: boolean
     totalWeightForVisibility: number
     getColorBucketForFrame: (frame: ProfileFrame) => number
   },
   Flamechart
->(({calleeProfile, getColorBucketForFrame, hideNoise, showDiff, totalWeightForVisibility}) => {
-  calleeProfile.updateDisplayVisibility(hideNoise, totalWeightForVisibility, showDiff)
+>(({calleeProfile, getColorBucketForFrame, hideNoise, totalWeightForVisibility}) => {
+  calleeProfile.updateDisplayVisibility(hideNoise, totalWeightForVisibility)
     return new Flamechart({
     getTotalWeight: calleeProfile.getTotalNonIdleWeight.bind(calleeProfile),
     totalWeightForPercent: totalWeightForVisibility,
@@ -53,7 +52,6 @@ export const CalleeFlamegraphView = memo((ownProps: FlamechartViewContainerProps
   const theme = useTheme()
   const metadataFormatting = useAtom(metadataFormattingAtom)
   const hideNoise = useAtom(hideNoiseAtom)
-  const showDiff = useAtom(diffViewAtom)
 
   if (!profile) throw new Error('profile missing')
   if (!glCanvas) throw new Error('glCanvas missing')
@@ -68,7 +66,6 @@ export const CalleeFlamegraphView = memo((ownProps: FlamechartViewContainerProps
 
   const flamechart = getCalleeFlamegraph({
     hideNoise,
-    showDiff,
     totalWeightForVisibility: profile.getTotalNonIdleWeight(),
     calleeProfile: getCalleeProfile({profile, frame: selectedFrame, flattenRecursion}),
     getColorBucketForFrame,

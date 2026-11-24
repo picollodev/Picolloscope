@@ -1,6 +1,6 @@
 import {h, JSX, ComponentChild, ComponentChildren, Fragment} from 'preact'
 import {StyleSheet, css} from 'aphrodite'
-import {Profile, ProfileFrame} from '../lib/profile'
+import {Profile, ProfileFrame, FrameComparisonStatus} from '../lib/profile'
 import {formatPercent} from '../lib/utils'
 import {FontSize, Sizes, commonStyle} from './style'
 import {ColorChit} from './color-chit'
@@ -20,14 +20,13 @@ import {
   searchIsActiveAtom,
   searchQueryAtom,
   metadataFormattingAtom,
-  diffViewAtom,
   showTimeAtom,
 } from '../app-state'
 import {useAtom} from '../lib/atom'
 import {ActiveProfileState} from '../app-state/active-profile-state'
 import {Hovertip} from './hovertip'
 import {Vec2} from '../lib/math'
-import {useProfileTableData} from './profile-table-data'
+import {ProfileTableRow, useProfileTableData} from './profile-table-data'
 
 export function ProfileTableHeader({children}: {children: ComponentChildren}) {
   const style = getStyle(useTheme())
@@ -44,17 +43,17 @@ interface HBarProps {
   perc: number
 }
 
-export function ProfileValueCell({profile, weight, total, barShare}: {profile: Profile; weight: number; total: number; barShare: number}) {
+export function ProfileValueCell({profile, weight, total, barShare}: {profile: Profile; weight: number | null; total: number; barShare: number}) {
   const style = getStyle(useTheme())
   const showTime = useAtom(showTimeAtom)
   return <Fragment>
-    {showTime && <Fragment>{profile.formatValue(weight)}{' '}</Fragment>}
-    <span className={css(style.percentText)}>{formatPercent(total === 0 ? 0 : 100 * weight / total)}</span>
-    <HBarDisplay perc={barShare} />
+    {showTime && <Fragment>{weight === null ? '—' : profile.formatValue(weight)}{' '}</Fragment>}
+    <span className={css(style.percentText)}>{weight === null ? '—' : formatPercent(total === 0 ? 0 : 100 * weight / total)}</span>
+    {weight !== null && <HBarDisplay perc={barShare} />}
   </Fragment>
 }
 
-export function ProfileTotal({profile, weight, total, barShare, inlineCell = false}: {profile: Profile; weight: number; total: number; barShare: number; inlineCell?: boolean}) {
+export function ProfileTotal({profile, weight, total, barShare, inlineCell = false}: {profile: Profile; weight: number | null; total: number; barShare: number; inlineCell?: boolean}) {
   const style = getStyle(useTheme())
   const showTime = useAtom(showTimeAtom)
   return <span className={inlineCell ? css(style.numericCell, !showTime && style.shareCell, style.inlineNumericCell) : undefined}>
@@ -94,7 +93,8 @@ function SortIcon(props: SortIconProps) {
 
 interface ProfileTableRowViewProps {
   totalWeight: number
-  frame: ProfileFrame
+  row: ProfileTableRow
+  showDiff: boolean
   matchedRanges: [number, number][] | null
   index: number
   profile: Profile
@@ -107,9 +107,7 @@ interface ProfileTableRowViewProps {
   clearHoveredFrame: () => void
 }
 
-function formatWeightChange(frame: ProfileFrame, weight: number, baseWeight: number): string {
-  if (frame.comparisonStatus === 'new') return '   new'
-  if (frame.comparisonStatus === 'out') return '   out'
+function formatWeightChange(weight: number, baseWeight: number): string {
   const delta = baseWeight === 0 ? (weight === 0 ? 0 : Infinity) : 100 * (weight - baseWeight) / baseWeight
   const magnitude = Math.abs(delta)
   let value = magnitude >= 10000 ? '>10k' : magnitude >= 1000 ? `${(magnitude / 1000).toFixed(1)}k`
@@ -125,16 +123,20 @@ function formatBasisPointChange(delta: number): string {
   return `${value}bp`
 }
 
-function ProfileDeltaCell({profile, frame, weight, baseWeight}: {profile: Profile; frame: ProfileFrame; weight: number; baseWeight: number}) {
+export function ProfileDeltaCell({profile, frame, weight, baseWeight, comparisonStatus = frame.comparisonStatus, inlineCell = false}: {
+  profile: Profile; frame: ProfileFrame; weight: number; baseWeight: number; comparisonStatus?: FrameComparisonStatus; inlineCell?: boolean
+}) {
   const style = getStyle(useTheme())
   const showTime = useAtom(showTimeAtom)
-  return <Fragment>
+  const marker = comparisonStatus === FrameComparisonStatus.New ? 'new'
+    : comparisonStatus === FrameComparisonStatus.Out ? 'out' : null
+  return <span className={inlineCell ? css(style.numericCell, style.deltaCell, !showTime && style.shareDeltaCell, style.inlineNumericCell) : undefined}>
     {showTime && <Fragment>
       <span className={css(style.deltaValue)}>{profile.formatValue(weight - baseWeight)}</span>{'|'}
-      <span className={css(style.relativeDelta)}>{formatWeightChange(frame, weight, baseWeight)}</span>{' '}
+      <span className={css(style.relativeDelta)}>{marker ? marker.padStart(6) : formatWeightChange(weight, baseWeight)}</span>{' '}
     </Fragment>}
     <span className={css(style.basisPointDelta)}>{formatBasisPointChange(profile.getWeightShareBasisPointDelta(weight, baseWeight))}</span>
-  </Fragment>
+  </span>
 }
 
 export function HighlightedText({text, ranges, selected = false}: {text: string; ranges: [number, number][]; selected?: boolean}): JSX.Element {
@@ -153,7 +155,8 @@ export function HighlightedText({text, ranges, selected = false}: {text: string;
 }
 
 const ProfileTableRowView = ({
-  frame,
+  row,
+  showDiff,
   matchedRanges,
   profile,
   totalWeight: denominator,
@@ -167,14 +170,17 @@ const ProfileTableRowView = ({
   clearHoveredFrame,
 }: ProfileTableRowViewProps) => {
   const style = getStyle(useTheme())
-  const showDiff = useAtom(diffViewAtom) && profile.hasBaseProfile
   const showTime = useAtom(showTimeAtom)
 
-  const totalWeight = frame.totalWeight
-  const selfWeight = frame.selfWeight
+  const frame = row.current ?? row.base!
+  const totalWeight = row.current?.totalWeight ?? 0
+  const selfWeight = row.current?.selfWeight ?? 0
   const totalNonIdleWeight = denominator
+  const out = showDiff && !row.current
+  const comparisonStatus: FrameComparisonStatus | undefined = showDiff
+    ? out ? FrameComparisonStatus.Out : row.base ? FrameComparisonStatus.Matched : FrameComparisonStatus.New : undefined
 
-  const selected = frame === selectedFrame
+  const selected = row.current === selectedFrame || row.base === selectedFrame
 
   // We intentionally use index rather than frame.key here as the tr key
   // in order to re-use rows when sorting rather than creating all new elements.
@@ -194,22 +200,22 @@ const ProfileTableRowView = ({
       className={css(style.tableRow, index % 2 == 0 && style.tableRowEven, selected && style.tableRowSelected)}
     >
       <td className={css(style.numericCell, !showTime && style.shareCell)}>
-        <ProfileValueCell profile={profile} weight={totalWeight} total={totalNonIdleWeight} barShare={totalNonIdleWeight === 0 ? 0 : 100 * totalWeight / totalNonIdleWeight} />
+        <ProfileValueCell profile={profile} weight={out ? null : totalWeight} total={totalNonIdleWeight} barShare={totalNonIdleWeight === 0 ? 0 : 100 * totalWeight / totalNonIdleWeight} />
       </td>
       {showDiff && (
         <td className={css(style.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)}>
-          <ProfileDeltaCell profile={profile} frame={frame} weight={totalWeight} baseWeight={frame.baseTotalWeight!} />
+          <ProfileDeltaCell profile={profile} frame={frame} weight={totalWeight} baseWeight={row.base?.totalWeight ?? 0} comparisonStatus={comparisonStatus} />
         </td>
       )}
       <td className={css(style.numericCell, !showTime && style.shareCell)}>
-        <ProfileValueCell profile={profile} weight={selfWeight} total={totalNonIdleWeight} barShare={totalWeight === 0 ? 0 : 100 * selfWeight / totalWeight} />
+        <ProfileValueCell profile={profile} weight={out ? null : selfWeight} total={totalNonIdleWeight} barShare={totalWeight === 0 ? 0 : 100 * selfWeight / totalWeight} />
       </td>
       {showDiff && (
         <td className={css(style.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)}>
-          <ProfileDeltaCell profile={profile} frame={frame} weight={selfWeight} baseWeight={frame.baseSelfWeight!} />
+          <ProfileDeltaCell profile={profile} frame={frame} weight={selfWeight} baseWeight={row.base?.selfWeight ?? 0} comparisonStatus={comparisonStatus} />
         </td>
       )}
-      <td className={css(style.textCell)}>
+      <td className={css(style.textCell, comparisonStatus === FrameComparisonStatus.New && commonStyle.comparisonNew, out && commonStyle.comparisonOut)}>
         <ColorChit color={getCSSColorForFrame(frame)} />
         {matchedRanges
           ? <HighlightedText text={getDisplayName(frame)} ranges={matchedRanges} selected={selected} />
@@ -249,7 +255,7 @@ export const ProfileTableView = memo(
   }: ProfileTableViewProps) => {
     const style = getStyle(useTheme())
     const metadataFormatting = useAtom(metadataFormattingAtom)
-    const showDiff = useAtom(diffViewAtom) && profile.hasBaseProfile
+    const showDiff = tableData.showDiff
     const showTime = useAtom(showTimeAtom)
     const sortField = !showDiff && sortMethod.field === SortField.TOTAL_DELTA ? SortField.TOTAL
       : !showDiff && sortMethod.field === SortField.SELF_DELTA ? SortField.SELF : sortMethod.field
@@ -259,6 +265,7 @@ export const ProfileTableView = memo(
     )
     const container = useRef<HTMLDivElement | null>(null)
     const [hoveredFrame, setHoveredFrameState] = useState<{frame: ProfileFrame; event: MouseEvent} | null>(null)
+    const hoveredProfile = hoveredFrame ? profile.getFrameOwner(hoveredFrame.frame) : profile
 
     const setHoveredFrame = useCallback((frame: ProfileFrame, event: MouseEvent) => {
       setHoveredFrameState({frame, event})
@@ -308,11 +315,13 @@ export const ProfileTableView = memo(
         const rows: JSX.Element[] = []
 
         for (let i = firstIndex; i <= lastIndex; i++) {
-          const frame = tableData.rowList[i]
+          const row = tableData.rowList[i]
+          const frame = row.current ?? row.base!
           const match = tableData.getSearchMatchForFrame(frame)
           rows.push(
             <ProfileTableRowView key={i}
-              frame={frame}
+              row={row}
+              showDiff={showDiff}
               matchedRanges={match == null ? null : match}
               index={i}
               profile={profile}
@@ -347,6 +356,7 @@ export const ProfileTableView = memo(
       },
       [
         tableData,
+        showDiff,
         totalWeight,
         profile,
         selectedFrame,
@@ -419,8 +429,8 @@ export const ProfileTableView = memo(
                   )
             }
             frame={hoveredFrame?.frame ?? null}
-            formatValue={profile.formatValue.bind(profile)}
-            totalWeight={totalWeight}
+            formatValue={hoveredProfile.formatValue.bind(hoveredProfile)}
+            totalWeight={hoveredProfile === profile ? totalWeight : hoveredProfile.getTotalNonIdleWeight()}
           />
         )}
       </div>
@@ -579,14 +589,16 @@ interface ProfileTableViewContainerProps {
 export const ProfileTableViewContainer = memo((ownProps: ProfileTableViewContainerProps) => {
   const tableData = useContext(SandwichViewContext)!
   const {activeProfileState} = ownProps
-  const {profile, sandwichViewState} = activeProfileState
+  const {profile} = activeProfileState
   if (!profile) throw new Error('profile missing')
   const tableSortMethod = useAtom(tableSortMethodAtom)
   const theme = useTheme()
-  const {callerCallee} = sandwichViewState
-  const selectedFrame = callerCallee ? callerCallee.selectedFrame : null
+  const selectedFrame = tableData.selectedFrame
   const frameToColorBucket = getFrameToColorBucket(profile)
-  const getCSSColorForFrame = createGetCSSColorForFrame({theme, frameToColorBucket})
+  const currentColor = createGetCSSColorForFrame({theme, frameToColorBucket})
+  const baseColor = profile.baseProfile && createGetCSSColorForFrame({theme, frameToColorBucket: getFrameToColorBucket(profile.baseProfile)})
+  const getCSSColorForFrame = (frame: ProfileFrame) =>
+    profile.getFrameOwner(frame) === profile ? currentColor(frame) : baseColor!(frame)
 
   const setSelectedFrame = useCallback((selectedFrame: ProfileFrame | null) => {
     profileGroupAtom.setSelectedFrame(selectedFrame)

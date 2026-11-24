@@ -326,7 +326,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
     } else if (ev.key === 't') {
       ev.preventDefault()
       showTimeAtom.set(!showTimeAtom.get())
-    } else if (ev.key.toLowerCase() === 'd') {
+    } else if (ev.key.toLowerCase() === 'd' && !this.isEmbedded()) {
       ev.preventDefault()
       if (ev.shiftKey) profileGroupAtom.toggleComparisonInverted()
       else this.toggleDiff()

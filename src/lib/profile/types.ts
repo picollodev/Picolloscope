@@ -68,8 +68,6 @@ export class ProfileGroup {
 export class HasWeights {
   private _selfWeight = 0;
   private _totalWeight = 0;
-  private _baseSelfWeight?: number;
-  private _baseTotalWeight?: number;
 
   get selfWeight() {
     return this._selfWeight;
@@ -79,36 +77,11 @@ export class HasWeights {
     return this._totalWeight;
   }
 
-  get hasBaseWeights() {
-    return this._baseSelfWeight !== undefined;
-  }
-
-  get baseSelfWeight() {
-    return this._baseSelfWeight;
-  }
-
-  get baseTotalWeight() {
-    return this._baseTotalWeight;
-  }
-
-  get selfWeightDelta() {
-    return this._baseSelfWeight === undefined ? undefined : this._selfWeight - this._baseSelfWeight;
-  }
-
-  get totalWeightDelta() {
-    return this._baseTotalWeight === undefined ? undefined : this._totalWeight - this._baseTotalWeight;
-  }
-
   addToTotalWeight(delta: number) {
     this._totalWeight += delta;
   }
   addToSelfWeight(delta: number) {
     this._selfWeight += delta;
-  }
-
-  setBaseWeights(selfWeight: number, totalWeight: number) {
-    this._baseSelfWeight = selfWeight;
-    this._baseTotalWeight = totalWeight;
   }
 
   overwriteWeightWith(other: HasWeights) {
@@ -117,11 +90,26 @@ export class HasWeights {
   }
 }
 
-export type FrameComparisonStatus = 'matched' | 'new' | 'out'
+export enum FrameComparisonStatus {
+  Out = -1,
+  Matched = 0,
+  New = 1,
+}
+
+export enum ProfileKind {
+  Normal = 0,
+  Subprofile = 1,
+  InvertedSubprofile = 2,
+}
+
+export enum FrameVisibility {
+  Visible = 0,
+  Zero = 1,
+  TrivialRoot = 2,
+}
 
 export class ProfileFrame extends HasWeights {
-  hidden = false
-  baseFrame?: ProfileFrame
+  visibility = FrameVisibility.Visible
   static root = new ProfileFrame(0, { name: '(root)' }); // TODO Use NaN or anotehr invalid marker
 
   /**
@@ -133,6 +121,7 @@ export class ProfileFrame extends HasWeights {
   frameInfo: InputFormat.FrameInfo;
 
   comparisonStatus?: FrameComparisonStatus
+  matchingFrame?: ProfileFrame
 
   readonly groupedNodes: CallTreeNode[] = []
 
@@ -161,13 +150,16 @@ export class ProfileFrame extends HasWeights {
   get col(): number | undefined {
     return this.frameInfo.col;
   }
+
+  get hidden(): boolean {
+    return this.groupedNodes.length > 0
+      ? this.groupedNodes.every(node => node.hidden)
+      : this.visibility === FrameVisibility.Zero
+  }
 }
 
 export class CallTreeNode extends HasWeights {
-  hidden = false
-  baseNode?: CallTreeNode
-  // Derived nodes can combine several original call-path occurrences.
-  visibilitySources?: Set<CallTreeNode>
+  hidden = false;
 
   *visibleChildren(): IterableIterator<CallTreeNode> {
     for (const child of this.children) {

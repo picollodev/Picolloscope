@@ -1,6 +1,6 @@
 import { ApplicationProps } from './application'
 import { h, JSX, Fragment } from 'preact'
-import { useCallback, useLayoutEffect, useRef, useState, useEffect } from 'preact/hooks'
+import { useCallback, useState, useEffect } from 'preact/hooks'
 import { StyleSheet, css } from 'aphrodite'
 import { Sizes, FontFamily, FontSize, Duration, ZIndex } from './style'
 import { ProfileSelect } from './profile-select'
@@ -194,7 +194,7 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
               className={css(style.toolbarTab, style.comparisonToggle, inverted && style.toolbarTabActive)}
               onClick={profileGroupAtom.toggleComparisonInverted}
               aria-label='Invert comparison' aria-pressed={inverted}
-              title={inverted ? 'Comparison is inverted (Shift+d)' : 'Invert comparison (Shift+d)'}>
+              title={(inverted ? 'Comparison is inverted' : 'Invert comparison') + (props.urlParams.embedded ? '' : ' (Shift+d)')}>
               <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>
             </button>
             {inverted ? currentSubtitle : baseSubtitle}{!explicitTitles && ']'}
@@ -220,7 +220,7 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
   )
 }
 
-function ShortcutsPopup({ close }: { close(): void }) {
+function ShortcutsPopup({ close, embedded }: { close(): void; embedded: boolean }) {
   const style = getStyle(useTheme())
 
   useEffect(() => {
@@ -245,7 +245,7 @@ function ShortcutsPopup({ close }: { close(): void }) {
           </button>
         </div>
         <div className={css(style.shortcutsList)}>
-          {keyboardShortcuts.map(({ keys, action }) => (
+          {keyboardShortcuts.filter(({ keys }) => !embedded || (keys !== 'd' && keys !== 'shift+d')).map(({ keys, action }) => (
             <div className={css(style.shortcutsRow)} key={keys}>
               <div className={css(style.shortcutsKeys)}>{keys}</div>
               <div className={css(style.shortcutsAction)}>{action}</div>
@@ -313,40 +313,21 @@ function ToolbarRightContent(props: ToolbarProps & { openShortcuts(): void }) {
 export function Toolbar(props: ToolbarProps) {
   const style = getStyle(useTheme())
   const [shortcutsShown, setShortcutsShown] = useState(false)
-  const [sideWidth, setSideWidth] = useState(0)
-  const toolbarRef = useRef<HTMLDivElement>(null)
-  const leftRef = useRef<HTMLDivElement>(null)
-  const rightRef = useRef<HTMLDivElement>(null)
   const openShortcuts = useCallback(() => setShortcutsShown(true), [setShortcutsShown])
   const closeShortcuts = useCallback(() => setShortcutsShown(false), [setShortcutsShown])
 
-  useLayoutEffect(() => {
-    const measure = () => {
-      const toolbarWidth = toolbarRef.current?.getBoundingClientRect().width || 0
-      const leftWidth = leftRef.current?.getBoundingClientRect().width || 0
-      const rightWidth = rightRef.current?.getBoundingClientRect().width || 0
-      setSideWidth(Math.min(Math.max(leftWidth, rightWidth) + 8, toolbarWidth / 2))
-    }
-
-    measure()
-    window.addEventListener('resize', measure)
-    return () => {
-      window.removeEventListener('resize', measure)
-    }
-  }, [props.activeProfileState, props.urlParams.embedded])
-
   return (
-    <div className={css(style.toolbar)} ref={toolbarRef}>
-      <div className={css(style.toolbarLeft)} ref={leftRef}>
+    <div className={css(style.toolbar)}>
+      <div className={css(style.toolbarLeft)}>
         <ToolbarLeftContent {...props} />
       </div>
-      <div className={css(style.toolbarCenter)} style={{left: sideWidth, right: sideWidth}}>
+      <div className={css(style.toolbarCenter)}>
         <ToolbarCenterContent {...props} />
       </div>
-      <div className={css(style.toolbarRight)} ref={rightRef}>
+      <div className={css(style.toolbarRight)}>
         <ToolbarRightContent {...props} openShortcuts={openShortcuts} />
       </div>
-      {shortcutsShown && <ShortcutsPopup close={closeShortcuts} />}
+      {shortcutsShown && <ShortcutsPopup close={closeShortcuts} embedded={props.urlParams.embedded === true} />}
     </div>
   )
 }
@@ -354,6 +335,9 @@ export function Toolbar(props: ToolbarProps) {
 const getStyle = withTheme(theme =>
   StyleSheet.create({
     toolbar: {
+      display: 'grid',
+      gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+      columnGap: '8px',
       height: Sizes.TOOLBAR_HEIGHT,
       flexShrink: 0,
       background: theme.altBgPrimaryColor,
@@ -365,16 +349,11 @@ const getStyle = withTheme(theme =>
       userSelect: 'none',
     },
     toolbarLeft: {
-      position: 'absolute',
       height: Sizes.TOOLBAR_HEIGHT,
       overflow: 'hidden',
-      top: 0,
-      left: 0,
       textAlign: 'left',
     },
     toolbarCenter: {
-      position: 'absolute',
-      top: 0,
       height: Sizes.TOOLBAR_HEIGHT,
       overflow: 'visible',
       pointerEvents: 'none',
@@ -395,9 +374,6 @@ const getStyle = withTheme(theme =>
     toolbarRight: {
       height: Sizes.TOOLBAR_HEIGHT,
       overflow: 'hidden',
-      position: 'absolute',
-      top: 0,
-      right: 0,
       textAlign: 'right',
     },
     toolbarProfileIndex: {
