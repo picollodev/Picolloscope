@@ -125,7 +125,12 @@ export class ProfileFrame extends HasWeights {
 
   readonly groupedNodes: CallTreeNode[] = []
 
-  public constructor(readonly key: number, info: InputFormat.FrameInfo, readonly ignoreSelfWeight = false) {
+  public constructor(
+    readonly key: number,
+    info: InputFormat.FrameInfo,
+    readonly ignoreSelfWeight = false,
+    private readonly isNative = false,
+  ) {
     super();
     this.frameInfo = info;
   }
@@ -135,8 +140,14 @@ export class ProfileFrame extends HasWeights {
   }
 
   getDisplayName(formatting: MetadataFormatting): string {
-    const methodMetadata = this.frameInfo.methodMetadata
-    return methodMetadata == null ? this.frameInfo.name : formatMethodMetadata(methodMetadata, formatting)
+    const {methodMetadata, name, file} = this.frameInfo
+    if (methodMetadata != null) return formatMethodMetadata(methodMetadata, formatting)
+    if (!this.isNative || !file || formatting === MetadataFormatting.MINIMAL) return name
+
+    const moduleName = formatting === MetadataFormatting.FULL
+      ? file
+      : file.replace(/\.so(?:\.\d+)*$/, formatting === MetadataFormatting.SHORT ? '' : '.so')
+    return file === name ? moduleName : `${moduleName}!${name}`
   }
 
   get file(): string {

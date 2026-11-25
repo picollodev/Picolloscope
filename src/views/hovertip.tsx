@@ -168,6 +168,7 @@ function FrameName({frame}: {frame: ProfileFrame}) {
   const style = getStyle(useTheme())
   const method = frame.frameInfo.methodMetadata
   const fullName = frame.getDisplayName(MetadataFormatting.FULL)
+  const displayName = method == null ? frame.name : fullName
 
   return (
     <div
@@ -180,7 +181,7 @@ function FrameName({frame}: {frame: ProfileFrame}) {
         animateCopyFeedback(event.currentTarget)
       }}
     >
-      {method == null || method.parameters.length === 0 || fullName.length <= SINGLE_LINE_NAME_MAX_LENGTH ? fullName : (
+      {method == null || method.parameters.length === 0 || fullName.length <= SINGLE_LINE_NAME_MAX_LENGTH ? displayName : (
         <Fragment>
           <div>
             {formatTypeMetadata(method.declaringType, MetadataFormatting.FULL)}.{method.name}({'\u00a0'}

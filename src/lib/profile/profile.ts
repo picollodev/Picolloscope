@@ -57,7 +57,8 @@ export class Profile {
     const namespace = info.methodMetadata?.declaringType.namespace
     const ignoreSelfWeight =
       !!namespace && (this.ignoredNamespacePrefixes?.some(prefix => matchesPrefix(namespace, prefix)) ?? false)
-    const newFrame = new ProfileFrame(frameIdx, info, ignoreSelfWeight)
+    const isNative = info.type != null && this.metadata.frameTypes?.[info.type] === 'native'
+    const newFrame = new ProfileFrame(frameIdx, info, ignoreSelfWeight, isNative)
     map.set(frameIdx, newFrame)
     this.methodFrames = undefined
     return newFrame
