@@ -706,13 +706,36 @@ export class Profile {
         ? FrameVisibility.Visible : FrameVisibility.Zero
     })
     const threshold = this.getTotalNonIdleWeight() * 0.9
+    const noiseThreshold = total * 0.001
+    const markNoise = (node: CallTreeNode) => {
+      let allChildrenHidden = node.children.length > 0
+      for (const child of node.children) {
+        markNoise(child)
+        allChildrenHidden &&= child.hidden
+      }
+
+      const {type, file} = node.frame.frameInfo
+      const frameType = type == null ? undefined : this.metadata.frameTypes?.[type]
+      node.hidden = !node.isRoot && (
+        isZeroPercent(node.totalWeight, total) ||
+        (node.totalWeight < noiseThreshold &&
+          (frameType === 'kernel' || frameType === 'unknown' || file === '[kernel]' || file === '[unknown]')) ||
+        (node.selfWeight === 0 && allChildrenHidden)
+      )
+    }
+    if (hideNoise) {
+      // Mark noise from the leaves up before hiding any trivial roots.
+      markNoise(this.groupedCalltreeRoot)
+      markNoise(this.appendOrderCalltreeRoot)
+    }
+
     const visit = (node: CallTreeNode, top: boolean, classifyFrame: boolean) => {
-      const zero = isZeroPercent(node.totalWeight, total)
+      const noise = hideNoise ? node.hidden : isZeroPercent(node.totalWeight, total)
       let trivial = false
       if (!node.isRoot && top) {
         let onlyChild: CallTreeNode | undefined
         for (const child of node.children) {
-          if (isZeroPercent(child.totalWeight, total)) continue
+          if (hideNoise ? child.hidden : isZeroPercent(child.totalWeight, total)) continue
           if (onlyChild) {
             onlyChild = undefined
             break
@@ -721,12 +744,12 @@ export class Profile {
         }
         trivial = !!onlyChild && onlyChild.totalWeight >= threshold
       }
-      if (hideNoise !== undefined) node.hidden = hideNoise && !node.isRoot && (zero || trivial)
+      if (hideNoise !== undefined) node.hidden = hideNoise && !node.isRoot && (noise || trivial)
       // Record actual global trivial roots; other occurrences must not erase the marker.
       if (classifyFrame && !node.isRoot && trivial) {
         node.frame.visibility = FrameVisibility.TrivialRoot
       }
-      for (const child of node.children) visit(child, top && (node.isRoot || zero || trivial), classifyFrame)
+      for (const child of node.children) visit(child, top && (node.isRoot || noise || trivial), classifyFrame)
     }
     visit(this.groupedCalltreeRoot, true, true)
     if (hideNoise !== undefined) visit(this.appendOrderCalltreeRoot, true, false)
