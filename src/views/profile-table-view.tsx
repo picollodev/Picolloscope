@@ -208,6 +208,7 @@ interface ProfileTableViewProps {
   setSortMethod: (sortMethod: SortMethod) => void
   searchQuery: string
   searchIsActive: boolean
+  focusOnMount?: boolean
   showHoverWeights?: boolean
   getAllInstancesFrame?: (frame: ProfileFrame) => ProfileFrame
 }
@@ -225,6 +226,7 @@ export const ProfileTableView = memo(
     getCSSColorForFrame,
     searchQuery,
     searchIsActive,
+    focusOnMount,
     showHoverWeights,
     getAllInstancesFrame,
   }: ProfileTableViewProps) => {
@@ -241,6 +243,7 @@ export const ProfileTableView = memo(
       [metadataFormatting],
     )
     const container = useRef<HTMLDivElement | null>(null)
+    useFocusOnMount(container, !!focusOnMount && selectedFrame != null)
     useCopySelectedFrame(container, selectedFrame)
     const selectFrame = useCallback((frame: ProfileFrame) => {
       setSelectedFrame(frame)
@@ -540,6 +543,7 @@ export const ProfileTableViewContainer = memo((ownProps: ProfileTableViewContain
       setSortMethod={tableSortMethodAtom.set}
       searchIsActive={searchIsActive}
       searchQuery={searchQuery}
+      focusOnMount
       showHoverWeights={false}
     />
   )
@@ -560,4 +564,11 @@ export function useCopySelectedFrame(container: RefObject<HTMLElement>, frame: P
     document.addEventListener('copy', onCopy)
     return () => document.removeEventListener('copy', onCopy)
   }, [container, frame])
+}
+
+export function useFocusOnMount(container: RefObject<HTMLElement>, shouldFocus: boolean) {
+  const focusOnMount = useRef(shouldFocus)
+  useEffect(() => {
+    if (focusOnMount.current) container.current?.focus({preventScroll: true})
+  }, [container])
 }

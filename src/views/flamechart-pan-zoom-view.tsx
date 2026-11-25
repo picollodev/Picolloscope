@@ -10,10 +10,11 @@ import {h, Component} from 'preact'
 import {css} from 'aphrodite'
 import {ProfileSearchResults} from '../lib/profile-search'
 import {BatchCanvasTextRenderer, BatchCanvasRectRenderer} from '../lib/canvas-2d-batch-renderers'
-import {Color} from '../lib/color'
 import {Theme} from './themes/theme'
 import {minimapMousePositionAtom, showTimeAtom} from '../app-state'
 import {MetadataFormatting} from '../lib/metadata-formatting'
+
+const RESET_ZOOM_MULTIPLIER = 1e9
 
 interface FlamechartFrameLabel {
   configSpaceBounds: Rect
@@ -63,8 +64,8 @@ export interface FlamechartPanZoomViewProps {
 }
 
 export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps, {}> {
-  private container: Element | null = null
-  private containerRef = (element: Element | null) => {
+  private container: HTMLDivElement | null = null
+  private containerRef = (element: HTMLDivElement | null) => {
     this.container = element || null
   }
 
@@ -388,7 +389,7 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
     {
       const y = this.props.renderInverted ? physicalViewSize.y - physicalViewSpaceFrameHeight : 0
 
-      ctx.fillStyle = Color.fromCSSHex(theme.bgPrimaryColor).withAlpha(0.8).toCSS()
+      ctx.fillStyle = theme.bgPrimaryColor
       ctx.fillRect(0, y, physicalViewSize.x, physicalViewSpaceFrameHeight)
       ctx.textBaseline = 'top'
       for (let x = Math.ceil(left / interval) * interval; x < right; x += interval) {
@@ -538,6 +539,7 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
   private mouseDownPos: Vec2 | null = null
   private currentMousePos: Vec2 | null = null
   private onMouseDown = (ev: MouseEvent) => {
+    if (ev.button === 0) this.container?.focus({preventScroll: true})
     if (ev.button === 1) {
       ev.preventDefault()
       this.mouseDownPos = new Vec2(ev.offsetX, ev.offsetY)
@@ -566,11 +568,16 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
     ev.preventDefault()
     const mouseDownPos = this.mouseDownPos
     this.mouseDownPos = null
+    if (this.isOverAxis(ev.offsetY)) return
     if (!mouseDownPos || new Vec2(ev.offsetX, ev.offsetY).minus(mouseDownPos).length() > 5) return
     if (this.hoveredLabel) this.props.onMiddleClick(this.hoveredLabel.node)
   }
 
   private onDblClick = (ev: MouseEvent) => {
+    if (this.isOverAxis(ev.offsetY)) {
+      this.zoom(new Vec2(ev.offsetX, ev.offsetY), RESET_ZOOM_MULTIPLIER)
+      return
+    }
     if (this.hoveredLabel) {
       const hoveredBounds = this.hoveredLabel.configSpaceBounds
       const viewportRect = new Rect(
@@ -585,6 +592,7 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
     const logicalMousePos = new Vec2(ev.offsetX, ev.offsetY)
     const mouseDownPos = this.mouseDownPos
     this.mouseDownPos = null
+    if (this.isOverAxis(ev.offsetY)) return
 
     if (mouseDownPos && logicalMousePos.minus(mouseDownPos).length() > 5) {
       // If the cursor is more than 5 logical space pixels away from the mouse
@@ -621,6 +629,13 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
     if (this.lastDragPos) {
       ev.preventDefault()
       this.onMouseDrag(ev)
+      return
+    }
+
+    if (this.isOverAxis(ev.offsetY)) {
+      this.hoveredLabel = null
+      this.props.onNodeHover(null)
+      this.renderCanvas()
       return
     }
 
@@ -718,7 +733,49 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
   }
 
   onWindowKeyPress = (ev: KeyboardEvent) => {
-    if (!this.container) return
+    if (!this.container || ev.defaultPrevented) return
+
+    if (ev.key.startsWith('Arrow')) {
+      if (document.activeElement !== this.container || ev.ctrlKey || ev.shiftKey || ev.metaKey || ev.altKey) return
+
+      switch (ev.key) {
+        case 'ArrowRight': this.pan(new Vec2(100, 0)); break
+        case 'ArrowLeft': this.pan(new Vec2(-100, 0)); break
+        case 'ArrowUp': this.pan(new Vec2(0, -100)); break
+        case 'ArrowDown': this.pan(new Vec2(0, 100)); break
+        default: return
+      }
+      ev.preventDefault()
+      return
+    }
+
+    if (ev.key === 'Escape' && !ev.ctrlKey && !ev.shiftKey && !ev.metaKey) {
+      this.props.onNodeSelect(null)
+      this.renderCanvas()
+      return
+    }
+
+    let zoomMultiplier: number
+    switch (ev.key) {
+      case '=':
+      case '+':
+        zoomMultiplier = 0.5
+        break
+      case '-':
+      case '_':
+        zoomMultiplier = 2
+        break
+      case '0':
+        if (ev.ctrlKey || ev.shiftKey || ev.metaKey) return
+        zoomMultiplier = RESET_ZOOM_MULTIPLIER
+        break
+      default:
+        return
+    }
+
+    const minimapMousePos = minimapMousePositionAtom.get()
+    if (!minimapMousePos && document.activeElement !== this.container) return
+
     const {width, height} = this.container.getBoundingClientRect()
 
     // Check if we have a minimap mouse position (user is hovering over minimap)
@@ -728,7 +785,6 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
     // If we aren't hovering over the minimap, then use the main view and
     // zoom around the mouse position, falling back to the center of
     // the main view if it's not available.
-    const minimapMousePos = minimapMousePositionAtom.get()
     let zoomCenter: Vec2
     let shouldZoom = true
 
@@ -757,45 +813,12 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
       zoomCenter = this.currentMousePos || new Vec2(width / 2, height / 2)
     }
 
-    // By default the zoom multiplier is 1 (no transformation), if
-    // we are zooming in, scale the transform down by 0.5, else
-    // scale up by 2 (this moves us 1 full grid line chunk at a time)
-    let zoomMultiplier = 1
-
-    switch (ev.key) {
-      case '=':
-      case '+':
-        zoomMultiplier = 0.5
-        break
-      case '-':
-      case '_':
-        zoomMultiplier = 2
-        break
-    }
-
-    if (shouldZoom) {
-      // Slight delay to ensure we pan before zooming
-      requestAnimationFrame(() => {
-        this.zoom(zoomCenter, zoomMultiplier)
-        ev.preventDefault()
-      })
-    }
-
-    if (ev.ctrlKey || ev.shiftKey || ev.metaKey) return
-
+    ev.preventDefault()
     if (ev.key === '0') {
-      this.zoom(zoomCenter, 1e9)
-    } else if (ev.key === 'ArrowRight') {
-      this.pan(new Vec2(100, 0))
-    } else if (ev.key === 'ArrowLeft') {
-      this.pan(new Vec2(-100, 0))
-    } else if (ev.key === 'ArrowUp') {
-      this.pan(new Vec2(0, -100))
-    } else if (ev.key === 'ArrowDown') {
-      this.pan(new Vec2(0, 100))
-    } else if (ev.key === 'Escape') {
-      this.props.onNodeSelect(null)
-      this.renderCanvas()
+      this.zoom(zoomCenter, zoomMultiplier)
+    } else if (shouldZoom) {
+      // Slight delay to ensure we pan before zooming
+      requestAnimationFrame(() => this.zoom(zoomCenter, zoomMultiplier))
     }
   }
 
@@ -843,6 +866,7 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
     return (
       <div
         className={css(style.panZoomView, commonStyle.vbox)}
+        tabIndex={-1}
         onMouseDown={this.onMouseDown}
         onMouseMove={this.onMouseMove}
         onMouseLeave={this.onMouseLeave}
@@ -855,5 +879,12 @@ export class FlamechartPanZoomView extends Component<FlamechartPanZoomViewProps,
         <canvas width={1} height={1} ref={this.overlayCanvasRef} className={css(style.fill)} />
       </div>
     )
+  }
+
+  private isOverAxis(y: number): boolean {
+    const height = this.physicalViewSize().y / window.devicePixelRatio
+    return this.props.renderInverted
+      ? y >= height - this.LOGICAL_VIEW_SPACE_FRAME_HEIGHT
+      : y < this.LOGICAL_VIEW_SPACE_FRAME_HEIGHT
   }
 }

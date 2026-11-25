@@ -7,7 +7,7 @@ import {exactMatchStrings, ProfileSearchResults} from '../lib/profile-search'
 import {CallTreeViewState, getProfileGroupToView} from '../app-state/profile-group'
 import {useAtom} from '../lib/atom'
 import {Vec2} from '../lib/math'
-import {HighlightedText, ProfileTableView, ProfileTableHeader, useCopySelectedFrame} from './profile-table-view'
+import {HighlightedText, ProfileTableView, ProfileTableHeader, useCopySelectedFrame, useFocusOnMount} from './profile-table-view'
 import {ProfileValueCell} from './profile-weight-table'
 import {useProfileTableData} from './profile-table-data'
 import {ColorChit} from './color-chit'
@@ -37,6 +37,7 @@ function CallTree({roots, state}: {roots: Profile[]; state: CallTreeViewState}) 
   ])), [roots, theme])
   const formatting = useAtom(metadataFormattingAtom)
   const container = useRef<HTMLDivElement>(null)
+  useFocusOnMount(container, state.selected != null)
   useCopySelectedFrame(container, state.selected && !state.selected.isRoot ? state.selected.frame : null)
   const [hover, setHover] = useState<{row: TreeRow; offset: Vec2; element: HTMLDivElement} | null>(null)
   const hoverProfile = useRef(roots[0])
