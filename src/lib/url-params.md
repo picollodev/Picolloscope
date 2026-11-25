@@ -1,6 +1,6 @@
 # Picolloscope URL parameters
 
-Append parameters to the viewer URL as `?key=value&key=value`. Names and enum values are case-sensitive. Encode each value with `URLSearchParams` (especially nested URLs, `&`, `#`, and `%s`). Parameters are read from the query string, not the fragment. Unknown parameters are ignored. Repeated scalar parameters use the first value; `sourceLink` and `colorFamily` accept multiple rules.
+Append parameters to the viewer URL as `?key=value&key=value`. Names and enum values are case-sensitive. Encode each value with `URLSearchParams` (especially nested URLs, `&`, `#`, and `%s`). Parameters are read from the query string, not the fragment. Unknown parameters are ignored. Repeated scalar parameters use the first value. `ignoreNamespace`, `sourceLink`, and `colorFamily` accept multiple rules.
 
 ## Parameters
 
@@ -15,6 +15,7 @@ Append parameters to the viewer URL as `?key=value&key=value`. Names and enum va
 | `theme` | `light`, `dark`, or `system`. Overrides the saved theme on startup. Invalid values are ignored. |
 | `trimUnknownRoots` | Presence flag. For sampled stacks beginning with an unknown frame, removes the prefix before the first managed frame. Requires unknown/managed frame-type metadata; leaves stacks without a managed frame unchanged. |
 | `trimUnknownLeafs` | Presence flag. For sampled stacks ending with an unknown frame, removes the suffix after the last managed frame. Same metadata requirements as root trimming. Spelling is `Leafs`. |
+| `ignoreNamespace` | Repeatable namespace prefix. A sampled stack whose leaf matches after trimming contributes zero weight to the grouped call tree. Applies to both URL-loaded comparison inputs. |
 | `sourceLink` | Repeatable `prefix=URL-template` rule. Template must contain `%s`, replaced with the URL-encoded method search name from structured method metadata. Without that metadata no source link is generated. Built-in fallback: `System=https://source.dot.net/#q=%s`. |
 | `colorFamily` | Repeatable `prefix=family` rule reserving a color family. Families: `gray`, `black`, `purple`, `gold`, `blue`, `teal`, `green`, `orange`, `red`, `pink`, `brown`, `cyan`. |
 | `localProfilePath` | Parsed but currently unused; does not load a local file. |
@@ -29,6 +30,8 @@ Presence flags are enabled even with `=false` or `=0`; omit the parameter to dis
 - Outside embedded mode, D toggles comparison display when a base is loaded or opens a base-file picker otherwise. With comparison hidden, the original current profile and ordinary heading are shown.
 
 ## Prefix rules
+
+Each `ignoreNamespace` value matches the exact declaring namespace and its dot-separated descendants in structured method metadata. Matching is case-sensitive. The viewer trims surrounding whitespace and skips empty values. A match on the leaf excludes that sample from active weight. A matching frame can still appear as a caller and carry the weight of samples with a retained leaf.
 
 Source-link and color rules match an exact prefix or that prefix followed by a dot. Trailing dots in configured prefixes are removed. Matching is case-sensitive and the first matching rule wins, not the longest prefix.
 
@@ -57,5 +60,7 @@ const params = new URLSearchParams({
 })
 params.append('sourceLink', 'Abc=https://source.example/find?q=%s')
 params.append('colorFamily', 'Abc=gold')
+params.append('ignoreNamespace', 'Bench.Setup')
+params.append('ignoreNamespace', 'Bench.Driver')
 const viewerURL = `https://viewer.example/?${params}`
 ```

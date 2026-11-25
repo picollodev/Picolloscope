@@ -187,10 +187,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
     if (this.isEmbedded()) return
 
     this.loadProfile(async () => {
-      const profiles = await importProfilesFromFile(file, {
-        trimUnknownLeafs: this.props.urlParams.trimUnknownLeafs,
-        trimUnknownRoots: this.props.urlParams.trimUnknownRoots,
-      })
+      const profiles = await importProfilesFromFile(file, this.props.urlParams)
       if (profiles) {
         for (let profile of profiles.profiles) {
           if (!profile.name) {
@@ -208,10 +205,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
     if (this.isEmbedded()) return
 
     this.loadProfile(async () => {
-      return await importProfilesFromUrl(exampleProfileURL, undefined, {
-        trimUnknownLeafs: this.props.urlParams.trimUnknownLeafs,
-        trimUnknownRoots: this.props.urlParams.trimUnknownRoots,
-      })
+      return await importProfilesFromUrl(exampleProfileURL, undefined, this.props.urlParams)
     })
   }
 
@@ -294,10 +288,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
       const file = input.files?.item(0)
       if (!file) return
       this.loadProfile(async () => {
-        const base = await importProfilesFromFile(file, {
-          trimUnknownLeafs: this.props.urlParams.trimUnknownLeafs,
-          trimUnknownRoots: this.props.urlParams.trimUnknownRoots,
-        })
+        const base = await importProfilesFromFile(file, this.props.urlParams)
         if (!base || base.profiles.length === 0) return base
         attachBaseProfileGroup(group, base)
         // Refresh profile-keyed caches after attachment adds comparison frames.
@@ -361,7 +352,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
   }
 
   async maybeLoadURLParamProfile() {
-    const { profileURL, baseProfileURL, embedded, trimUnknownLeafs, trimUnknownRoots } = this.props.urlParams
+    const {profileURL, baseProfileURL, embedded} = this.props.urlParams
     if (profileURL) {
       if (!canUseXHR) {
         alert(`Cannot load a profile URL when loading from "${window.location.protocol}" URL protocol`)
@@ -370,10 +361,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
         return
       }
       this.loadProfile(async () => {
-        return await importProfilesFromUrl(profileURL, embedded ? baseProfileURL : undefined, {
-          trimUnknownLeafs,
-          trimUnknownRoots,
-        })
+        return await importProfilesFromUrl(profileURL, embedded ? baseProfileURL : undefined, this.props.urlParams)
       })
     } else if (embedded) {
       this.props.setError(true)

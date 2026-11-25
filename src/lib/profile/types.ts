@@ -25,7 +25,7 @@ export class ProfileGroup {
   readonly profiles: Profile[] = []
   indexToView: number = 0;
 
-  constructor(public name: string,) {
+  constructor(public name: string, private readonly ignoredNamespacePrefixes?: readonly string[]) {
   }
 
   updateMetadata(newMetadata: InputFormat.Metadata) {
@@ -56,7 +56,7 @@ export class ProfileGroup {
     const {tid} = inputChunkProfile
     let profile = this.profiles.find(x => x.tid == tid)
     if (!profile) {
-      profile = new Profile(tid, this.metadata)
+      profile = new Profile(tid, this.metadata, 0, this.ignoredNamespacePrefixes)
       this.profiles.push(profile)
     }
     profile.name = normalizeProfileName(inputChunkProfile.name, tid)
@@ -125,7 +125,7 @@ export class ProfileFrame extends HasWeights {
 
   readonly groupedNodes: CallTreeNode[] = []
 
-  public constructor(readonly key: number, info: InputFormat.FrameInfo) {
+  public constructor(readonly key: number, info: InputFormat.FrameInfo, readonly ignoreSelfWeight = false) {
     super();
     this.frameInfo = info;
   }

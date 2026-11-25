@@ -1,3 +1,7 @@
-const { createTransformer } = require('esbuild-jest')
+const { transformSync } = require('esbuild')
 
-module.exports = createTransformer()
+module.exports = {
+  process(source) {
+    return { code: transformSync(source, { format: 'cjs', target: 'es2018' }).code }
+  },
+}

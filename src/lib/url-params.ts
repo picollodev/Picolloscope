@@ -23,6 +23,7 @@ export interface URLParams {
   embedded?: boolean
   trimUnknownLeafs?: boolean
   trimUnknownRoots?: boolean
+  ignoredNamespacePrefixes?: string[]
   theme?: URLTheme
   sourceLinks?: SourceLinkRule[]
   colorFamilies?: ColorFamilyRule[]
@@ -104,6 +105,9 @@ function getParamsFromSearchParams(searchParams: URLSearchParams): URLParams {
     if (searchParams.has('trimUnknownRoots')) {
       result.trimUnknownRoots = true
     }
+
+    const ignoredNamespacePrefixes = searchParams.getAll('ignoreNamespace').map(value => value.trim()).filter(Boolean)
+    if (ignoredNamespacePrefixes.length) result.ignoredNamespacePrefixes = ignoredNamespacePrefixes
 
     const theme = searchParams.get('theme')
     if (theme !== null) {

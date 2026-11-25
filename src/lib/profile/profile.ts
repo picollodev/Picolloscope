@@ -1,4 +1,4 @@
-import { isZeroPercent, lastOf } from '../utils'
+import { isZeroPercent, lastOf, matchesPrefix } from '../utils'
 import { ValueFormatter, RawValueFormatter } from '../value-formatters'
 import { InputFormat } from '../input-format-spec'
 import { ProfileFrame, CallTreeNode, ProfileKind, FrameVisibility } from './types'
@@ -39,7 +39,9 @@ export class Profile {
   constructor(
     readonly tid: string,
     readonly metadata: InputFormat.Metadata,
-    totalWeight: number = 0) {
+    totalWeight: number = 0,
+    private readonly ignoredNamespacePrefixes?: readonly string[],
+  ) {
     this.totalWeight = totalWeight
   }
 
@@ -51,7 +53,11 @@ export class Profile {
     const map = this.framesMap
     const existing = map.get(frameIdx)
     if (existing) return existing
-    const newFrame = new ProfileFrame(frameIdx, this.metadata.frames[frameIdx])
+    const info = this.metadata.frames[frameIdx]
+    const namespace = info.methodMetadata?.declaringType.namespace
+    const ignoreSelfWeight =
+      !!namespace && (this.ignoredNamespacePrefixes?.some(prefix => matchesPrefix(namespace, prefix)) ?? false)
+    const newFrame = new ProfileFrame(frameIdx, info, ignoreSelfWeight)
     map.set(frameIdx, newFrame)
     this.methodFrames = undefined
     return newFrame
@@ -239,6 +245,14 @@ export class Profile {
   }
 
   private insertGroupedSample(stack: InputFormat.SampledStack, start: number, endExclusive: number, weight: number) {
+    if (
+      this.ignoredNamespacePrefixes?.length &&
+      start < endExclusive &&
+      this.getOrCreateProfileFrame(stack[endExclusive - 1]).ignoreSelfWeight
+    ) {
+      weight = 0
+    }
+
     let node = this.groupedCalltreeRoot;
     const sampleCount = ++this.sampleCount
 

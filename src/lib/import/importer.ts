@@ -7,6 +7,7 @@ import {matchProfileFrames} from '../profile/frame-matching'
 export interface ImportOptions {
   trimUnknownLeafs?: boolean
   trimUnknownRoots?: boolean
+  ignoredNamespacePrefixes?: readonly string[]
 }
 
 export async function importProfilesFromFile(file: File, options: ImportOptions = {}): Promise<ProfileGroup | null> {
@@ -92,7 +93,7 @@ async function importProfilesFromChunks(
   for await (const chunk of chunks) {
 
     if (profileGroup == null) {
-      profileGroup = new ProfileGroup(chunk.name ?? fileName ?? 'Profile')
+      profileGroup = new ProfileGroup(chunk.name ?? fileName ?? 'Profile', options.ignoredNamespacePrefixes)
       profileGroup.subtitle = chunk.name || undefined
       profileGroup.fileName = fileName || undefined
     }
