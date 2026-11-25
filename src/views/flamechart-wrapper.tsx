@@ -46,7 +46,7 @@ export class FlamechartWrapper extends StatelessComponent<FlamechartWrapperProps
         frame={hover?.node.frame ?? null}
         node={hover?.node}
         getAllInstancesFrame={this.props.getAllInstancesFrame}
-        formatValue={this.props.flamechart.formatValue.bind(this.props.flamechart)}
+        formatter={this.props.flamechart}
         totalWeight={this.props.hovertipTotalWeight ?? this.props.flamechart.getTotalWeight()}
       />
     )

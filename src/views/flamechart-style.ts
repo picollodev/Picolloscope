@@ -26,9 +26,9 @@ export const getFlamechartStyle = withTheme(theme =>
       display: 'grid',
       height: Sizes.DETAIL_VIEW_HEIGHT,
       overflow: 'hidden',
-      gridTemplateColumns: '120px 120px 1fr',
-      gridTemplateRows: 'repeat(4, 1fr)',
-      borderTop: `${Sizes.SEPARATOR_HEIGHT}px solid ${theme.fgSecondaryColor}`,
+      gridTemplateColumns: 'max-content minmax(0, 1fr)',
+      alignItems: 'flex-start',
+      borderTop: `1px solid ${theme.fgSecondaryColor}`,
       fontSize: FontSize.LABEL,
       position: 'absolute',
       background: theme.bgPrimaryColor,
@@ -59,38 +59,6 @@ export const getFlamechartStyle = withTheme(theme =>
     },
     stackFileLine: {
       color: theme.fgSecondaryColor,
-    },
-    statsTable: {
-      display: 'grid',
-      gridTemplateColumns: '1fr 1fr',
-      gridTemplateRows: `repeat(3, ${FontSize.LABEL + 10}px)`,
-      gridGap: '1px 1px',
-      textAlign: 'center',
-      paddingRight: 1,
-    },
-    statsTableHeader: {
-      gridColumn: '1 / 3',
-    },
-    statsTableCell: {
-      position: 'relative',
-      display: 'flex',
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    thisInstanceCell: {
-      background: theme.selectionPrimaryColor,
-      color: theme.altFgPrimaryColor,
-    },
-    allInstancesCell: {
-      background: theme.selectionSecondaryColor,
-      color: theme.altFgPrimaryColor,
-    },
-    barDisplay: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      background: 'rgba(0, 0, 0, 0.2)',
-      width: '100%',
     },
   }),
 )

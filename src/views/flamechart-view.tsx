@@ -73,7 +73,7 @@ export class FlamechartView extends StatelessComponent<FlamechartViewProps> {
         offset={offset}
         frame={hover?.node.frame ?? null}
         node={hover?.node}
-        formatValue={this.props.flamechart.formatValue.bind(this.props.flamechart)}
+        formatter={this.props.flamechart}
         totalWeight={this.props.flamechart.getTotalWeight()}
       />
     )

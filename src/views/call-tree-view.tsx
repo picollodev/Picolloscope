@@ -7,14 +7,15 @@ import {exactMatchStrings, ProfileSearchResults} from '../lib/profile-search'
 import {CallTreeViewState, getProfileGroupToView} from '../app-state/profile-group'
 import {useAtom} from '../lib/atom'
 import {Vec2} from '../lib/math'
-import {HighlightedText, ProfileTotal, ProfileTableView, ProfileTableHeader} from './profile-table-view'
+import {HighlightedText, ProfileTableView, ProfileTableHeader, useCopySelectedFrame} from './profile-table-view'
+import {ProfileValueCell} from './profile-weight-table'
 import {useProfileTableData} from './profile-table-data'
 import {ColorChit} from './color-chit'
 import {createGetCSSColorForFrame, getFrameToColorBucket} from '../app-state/getters'
 import {ScrollableListView} from './scrollable-list-view'
 import {Hovertip} from './hovertip'
 import {SearchView} from './search-view'
-import {FontSize, Sizes} from './style'
+import {FontSize, Sizes, getTableScrollbarStyle} from './style'
 import {useTheme, withTheme} from './themes/theme'
 
 interface TreeRow {
@@ -36,7 +37,8 @@ function CallTree({roots, state}: {roots: Profile[]; state: CallTreeViewState}) 
   ])), [roots, theme])
   const formatting = useAtom(metadataFormattingAtom)
   const container = useRef<HTMLDivElement>(null)
-  const [hover, setHover] = useState<{row: TreeRow; offset: Vec2} | null>(null)
+  useCopySelectedFrame(container, state.selected && !state.selected.isRoot ? state.selected.frame : null)
+  const [hover, setHover] = useState<{row: TreeRow; offset: Vec2; element: HTMLDivElement} | null>(null)
   const hoverProfile = useRef(roots[0])
   if (hover) hoverProfile.current = hover.row.profile
   const total = roots.reduce((sum, profile) => sum + profile.getTotalNonIdleWeight(), 0)
@@ -137,7 +139,7 @@ function CallTree({roots, state}: {roots: Profile[]; state: CallTreeViewState}) 
   return (
     <div className={css(style.tree)} ref={container} role='tree' aria-label='Call tree' tabIndex={0}
       aria-activedescendant={selectedIndex < 0 ? undefined : `call-tree-row-${selectedIndex}`} onKeyDown={onKeyDown}>
-      <ScrollableListView axis='y' items={items} className={css(style.scroll)}
+      <ScrollableListView axis='y' items={items} className={css(style.scroll, getTableScrollbarStyle(theme))}
         indexInView={selectedIndex < 0 ? null : selectedIndex}
         renderItems={(first, last) => (
           <div style={{width: 'max-content', minWidth: '100%'}}>
@@ -158,14 +160,18 @@ function CallTree({roots, state}: {roots: Profile[]; state: CallTreeViewState}) 
                   onClick={() => {select(node); container.current?.focus({preventScroll: true})}}
                   onMouseMove={event => {
                     const bounds = container.current!.getBoundingClientRect()
-                    setHover({row, offset: new Vec2(event.clientX - bounds.left, event.clientY - bounds.top)})
+                    setHover({
+                      row,
+                      offset: new Vec2(event.clientX - bounds.left, event.clientY - bounds.top),
+                      element: event.currentTarget,
+                    })
                   }} onMouseLeave={() => setHover(null)}>
                   <button className={css(style.disclosure)} tabIndex={-1} disabled={!hasChildren || !!filter}
                     aria-label={expanded ? 'Collapse' : 'Expand'}
                     onClick={event => {event.stopPropagation(); toggle(node); container.current?.focus({preventScroll: true})}}>
                     {hasChildren ? expanded ? '▾' : '▸' : ''}
                   </button>
-                  <ProfileTotal inlineCell profile={profile} weight={weight} total={total}
+                  <ProfileValueCell inlineCell formatter={profile} weight={weight} total={total}
                     barShare={depth === 0 || !weight ? 0 : 100 * node.selfWeight / weight} />
                   {depth > 0 && <ColorChit color={colors.get(profile)!(node.frame)} />}
                   <span>
@@ -182,8 +188,9 @@ function CallTree({roots, state}: {roots: Profile[]; state: CallTreeViewState}) 
       {container.current && <Hovertip
         containerSize={new Vec2(container.current.clientWidth, container.current.clientHeight)}
         offset={hover?.offset ?? null} frame={hover && hover.row.depth > 0 ? hover.row.node.frame : null}
+        anchorRow={hover?.element}
         node={hover?.row.node} totalWeight={total}
-        formatValue={value => hoverProfile.current.formatValue(value)} />}
+        formatter={hoverProfile.current} />}
     </div>
   )
 }
@@ -203,6 +210,7 @@ function SubtreeTable({profile, source, total, onMiddleClick}: {profile: Profile
     selectedFrame={selection?.profile === profile ? selection.frame : null}
     setSelectedFrame={frame => setSelection({profile, frame})}
     onMiddleClick={onMiddleClick}
+    getAllInstancesFrame={frame => source.getOrCreateProfileFrame(frame.key)}
     getCSSColorForFrame={createGetCSSColorForFrame({theme, frameToColorBucket: getFrameToColorBucket(source)})}
     sortMethod={sortMethod} setSortMethod={tableSortMethodAtom.set}
     searchQuery={searchQuery} searchIsActive={searchIsActive} />

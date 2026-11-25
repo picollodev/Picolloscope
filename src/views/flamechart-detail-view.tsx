@@ -1,52 +1,13 @@
-import {StyleDeclarationValue, css} from 'aphrodite'
+import {css} from 'aphrodite'
 import {h, JSX} from 'preact'
 import {getFlamechartStyle} from './flamechart-style'
-import {formatPercent} from '../lib/utils'
 import {ProfileFrame, CallTreeNode} from '../lib/profile'
 import {ColorChit} from './color-chit'
 import {Flamechart} from '../lib/flamechart'
 import {useTheme} from './themes/theme'
 import {metadataFormattingAtom} from '../app-state'
 import {useAtom} from '../lib/atom'
-
-interface StatisticsTableProps {
-  title: string
-  grandTotal: number
-  selectedTotal: number
-  selectedSelf: number
-  cellStyle: StyleDeclarationValue
-  formatter: (v: number) => string
-}
-
-function StatisticsTable(props: StatisticsTableProps) {
-  const style = getFlamechartStyle(useTheme())
-
-  const total = props.formatter(props.selectedTotal)
-  const self = props.formatter(props.selectedSelf)
-  const totalPerc = (100.0 * props.selectedTotal) / props.grandTotal
-  const selfPerc = (100.0 * props.selectedSelf) / props.grandTotal
-
-  return (
-    <div className={css(style.statsTable)}>
-      <div className={css(props.cellStyle, style.statsTableCell, style.statsTableHeader)}>{props.title}</div>
-
-      <div className={css(props.cellStyle, style.statsTableCell)}>Total</div>
-      <div className={css(props.cellStyle, style.statsTableCell)}>Self</div>
-
-      <div className={css(props.cellStyle, style.statsTableCell)}>{total}</div>
-      <div className={css(props.cellStyle, style.statsTableCell)}>{self}</div>
-
-      <div className={css(props.cellStyle, style.statsTableCell)}>
-        {formatPercent(totalPerc)}
-        <div className={css(style.barDisplay)} style={{height: `${totalPerc}%`}} />
-      </div>
-      <div className={css(props.cellStyle, style.statsTableCell)}>
-        {formatPercent(selfPerc)}
-        <div className={css(style.barDisplay)} style={{height: `${selfPerc}%`}} />
-      </div>
-    </div>
-  )
-}
+import {SelectionWeightTable} from './profile-weight-table'
 
 interface StackTraceViewProps {
   getFrameColor: (frame: ProfileFrame) => string
@@ -102,21 +63,11 @@ export function FlamechartDetailView(props: FlamechartDetailViewProps) {
 
   return (
     <div className={css(style.detailView)}>
-      <StatisticsTable
-        title={'This Instance'}
-        cellStyle={style.thisInstanceCell}
-        grandTotal={flamechart.getTotalWeight()}
-        selectedTotal={selectedNode.totalWeight}
-        selectedSelf={selectedNode.selfWeight}
-        formatter={flamechart.formatValue.bind(flamechart)}
-      />
-      <StatisticsTable
-        title={'All Instances'}
-        cellStyle={style.allInstancesCell}
-        grandTotal={flamechart.getTotalWeight()}
-        selectedTotal={frame.totalWeight}
-        selectedSelf={frame.selfWeight}
-        formatter={flamechart.formatValue.bind(flamechart)}
+      <SelectionWeightTable
+        thisInstance={selectedNode}
+        allInstances={frame}
+        total={flamechart.getTotalWeight()}
+        formatter={flamechart}
       />
       <StackTraceView node={selectedNode} getFrameColor={props.getCSSColorForFrame} />
     </div>

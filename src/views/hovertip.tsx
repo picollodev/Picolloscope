@@ -1,35 +1,38 @@
 import {Vec2} from '../lib/math'
 import {CallTreeNode, ProfileFrame} from '../lib/profile'
-import {formatPercent} from '../lib/utils'
-import {Sizes, FontSize, FontFamily, ZIndex} from './style'
+import {Sizes, FontSize, FontFamily, ZIndex, animateCopyFeedback} from './style'
 import {css, StyleSheet} from 'aphrodite'
-import {h} from 'preact'
+import {Fragment, h} from 'preact'
 import {useTheme, withTheme} from './themes/theme'
-import {useCallback, useEffect, useRef, useState} from 'preact/hooks'
+import {useCallback, useEffect, useId, useRef, useState} from 'preact/hooks'
 import {formatParameterMetadata, formatTypeMetadata, MetadataFormatting} from '../lib/metadata-formatting'
 import {urlParamsAtom} from '../app-state'
 import {useAtom} from '../lib/atom'
 import {getSourceCodeLink} from '../lib/source-code-links'
+import {SelectionWeightTable, WeightFormatter} from './profile-weight-table'
 
 const SINGLE_LINE_NAME_MAX_LENGTH = 80
-const HOVER_OPEN_DELAY_MS = 600
+const HOVER_OPEN_DELAY_MS = 800
 
 interface HovertipProps {
   containerSize: Vec2
   offset: Vec2 | null
+  anchorRow?: HTMLElement
   frame: ProfileFrame | null
   node?: CallTreeNode
   getAllInstancesFrame?: (frame: ProfileFrame) => ProfileFrame
-  formatValue: (weight: number) => string
+  formatter: WeightFormatter
   totalWeight: number
+  showWeights?: boolean
 }
 
 export function Hovertip(props: HovertipProps) {
   const style = getStyle(useTheme())
   const urlParams = useAtom(urlParamsAtom)
+  const anchorName = `--hovertip-${useId()}`
   const closeTimeout = useRef<number | null>(null)
   const pointerInside = useRef(false)
-  const content = useRef<{frame: ProfileFrame; node?: CallTreeNode; offset: Vec2} | null>(null)
+  const content = useRef<{frame: ProfileFrame; node?: CallTreeNode; offset: Vec2; anchorRow?: HTMLElement} | null>(null)
   const [visible, setVisible] = useState(false)
   const latestOffset = useRef(props.offset)
   latestOffset.current = props.offset
@@ -48,10 +51,11 @@ export function Hovertip(props: HovertipProps) {
       setVisible(false)
       const frame = props.frame!
       const node = props.node
+      const anchorRow = props.anchorRow
       const timeout = window.setTimeout(() => {
         const offset = latestOffset.current
         if (offset == null) return
-        content.current = {frame, node, offset}
+        content.current = {frame, node, offset, anchorRow}
         setVisible(true)
       }, HOVER_OPEN_DELAY_MS)
       return () => window.clearTimeout(timeout)
@@ -65,12 +69,12 @@ export function Hovertip(props: HovertipProps) {
     }, 100)
 
     return cancelClose
-  }, [props.frame, props.node, hasTarget, cancelClose])
+  }, [props.frame, props.node, props.anchorRow, hasTarget, cancelClose])
 
   if (!visible || content.current == null) return null
 
   const {containerSize} = props
-  const {frame, node, offset} = content.current
+  const {frame, node, offset, anchorRow} = content.current
   const allInstancesFrame = props.getAllInstancesFrame?.(frame) ?? frame
   const containerWidth = containerSize.x
   const containerHeight = containerSize.y
@@ -80,7 +84,10 @@ export function Hovertip(props: HovertipProps) {
 
   const updateLocation = useCallback(
     (el: HTMLDivElement | null) => {
-      if (!el) return
+      if (!el) {
+        anchorRow?.style.removeProperty('anchor-name')
+        return
+      }
 
       const clientRect = el.getBoundingClientRect()
 
@@ -100,25 +107,21 @@ export function Hovertip(props: HovertipProps) {
       }
       el.style.left = `${leftEdgeX}px`
 
-      // Place the tooltip below the cursor
-      let topEdgeY = offset.y + OFFSET_FROM_MOUSE
-
-      // If this would cause it to overflow the container, place the hovertip
-      // above the cursor instead. This intentionally differs from the horizontal
-      // axis logic to avoid the cursor being in the middle of a hovertip when
-      // possible.
-      if (topEdgeY + clientRect.height > containerHeight - 1) {
-        topEdgeY = offset.y - clientRect.height - 1
-
-        // If placing the hovertip above the cursor overflows the container, align
-        // the top edge of the hovertip with the top edge of the container.
-        if (topEdgeY < 1) {
-          topEdgeY = 1
-        }
+      if (anchorRow) {
+        anchorRow.style.setProperty('anchor-name', anchorName)
+        el.style.setProperty('position-anchor', anchorName)
+        el.style.setProperty('position-try-fallbacks', 'flip-block')
+        el.style.top = 'anchor(top)'
+        return
       }
-      el.style.top = `${topEdgeY}px`
+
+      let topEdgeY = offset.y
+      if (topEdgeY + clientRect.height > containerHeight - 1) {
+        topEdgeY = offset.y - clientRect.height + 1
+      }
+      el.style.top = `${Math.max(1, topEdgeY)}px`
     },
-    [containerWidth, containerHeight, offset.x, offset.y],
+    [containerWidth, containerHeight, offset.x, offset.y, anchorRow, anchorName],
   )
 
   return (
@@ -136,34 +139,26 @@ export function Hovertip(props: HovertipProps) {
       <div className={css(style.hoverTipRow)}>
         <FrameName frame={frame} />
         {sourceCodeLink != null && (
-          <a className={css(style.sourceLink)} href={sourceCodeLink} target='_blank' rel='noreferrer'>
-            Source
-          </a>
+          <div className={css(style.frameDetail)}>
+            <a href={sourceCodeLink} target='_blank' rel='noreferrer'>Source</a>
+          </div>
         )}
         {frame.file ? (
-          <div className={css(style.moduleName)}>
+          <div className={css(style.frameDetail, style.moduleName)}>
             {frame.file}
             {frame.line != null ? `:${frame.line}` : null}
           </div>
         ) : undefined}
-        <div className={css(style.statistics)}>
-          {node != null && (
-            <StatisticsRow
-              label='This instance:'
-              total={node.totalWeight}
-              self={node.selfWeight}
-              grandTotal={props.totalWeight}
-              formatValue={props.formatValue}
+        {props.showWeights !== false && (
+          <div className={css(style.statistics)}>
+            <SelectionWeightTable
+              thisInstance={node ?? frame}
+              allInstances={allInstancesFrame}
+              total={props.totalWeight}
+              formatter={props.formatter}
             />
-          )}
-          <StatisticsRow
-            label='All instances:'
-            total={allInstancesFrame.totalWeight}
-            self={allInstancesFrame.selfWeight}
-            grandTotal={props.totalWeight}
-            formatValue={props.formatValue}
-          />
-        </div>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -174,49 +169,35 @@ function FrameName({frame}: {frame: ProfileFrame}) {
   const method = frame.frameInfo.methodMetadata
   const fullName = frame.getDisplayName(MetadataFormatting.FULL)
 
-  if (method == null || fullName.length <= SINGLE_LINE_NAME_MAX_LENGTH) {
-    return <div className={css(style.frameName)}>{fullName}</div>
-  }
-
   return (
-    <div className={css(style.frameName)}>
-      <div>
-        {formatTypeMetadata(method.declaringType, MetadataFormatting.FULL)}.{method.name}({'\u00a0'}
-      </div>
-      <div className={css(style.parameters)}>
-        {method.parameters.map((parameter, index) => (
-          <div key={index}>
-            {formatParameterMetadata(parameter, MetadataFormatting.FULL)}
-            {index + 1 < method.parameters.length ? ',' : ''}
+    <div
+      className={css(style.frameName)}
+      tabIndex={-1}
+      onCopy={event => {
+        if (!event.clipboardData) return
+        event.clipboardData.setData('text/plain', fullName)
+        event.preventDefault()
+        animateCopyFeedback(event.currentTarget)
+      }}
+    >
+      {method == null || method.parameters.length === 0 || fullName.length <= SINGLE_LINE_NAME_MAX_LENGTH ? fullName : (
+        <Fragment>
+          <div>
+            {formatTypeMetadata(method.declaringType, MetadataFormatting.FULL)}.{method.name}({'\u00a0'}
           </div>
-        ))}
-      </div>
-      <div>
-        ){method.returnType == null ? null : ` : ${formatTypeMetadata(method.returnType, MetadataFormatting.FULL)}`}
-      </div>
-    </div>
-  )
-}
-
-interface StatisticsRowProps {
-  label: string
-  total: number
-  self: number
-  grandTotal: number
-  formatValue: (weight: number) => string
-}
-
-function StatisticsRow({label, total, self, grandTotal, formatValue}: StatisticsRowProps) {
-  const style = getStyle(useTheme())
-  return (
-    <div className={css(style.statisticsRow)}>
-      <span className={css(style.statisticsLabel)}>{label}</span>
-      <span>Total</span>
-      <span>{formatValue(total)}</span>
-      <span>{formatPercent((100 * total) / grandTotal)}</span>
-      <span className={css(style.selfLabel)}>Self</span>
-      <span>{formatValue(self)}</span>
-      <span>{formatPercent((100 * self) / grandTotal)}</span>
+          <div className={css(style.parameters)}>
+            {method.parameters.map((parameter, index) => (
+              <div key={index}>
+                {formatParameterMetadata(parameter, MetadataFormatting.FULL)}
+                {index + 1 < method.parameters.length ? ',' : ''}
+              </div>
+            ))}
+          </div>
+          <div>
+            ){method.returnType == null ? null : ` : ${formatTypeMetadata(method.returnType, MetadataFormatting.FULL)}`}
+          </div>
+        </Fragment>
+      )}
     </div>
   )
 }
@@ -249,30 +230,17 @@ const getStyle = withTheme(theme =>
     parameters: {
       paddingLeft: '2ch',
     },
-    moduleName: {
+    frameDetail: {
       marginTop: HOVERTIP_PADDING,
+      paddingBottom: HOVERTIP_PADDING,
     },
-    sourceLink: {
-      display: 'inline-block',
-      marginTop: HOVERTIP_PADDING,
+    moduleName: {
+      fontStyle: 'italic',
     },
     statistics: {
       marginTop: HOVERTIP_PADDING,
+      borderTop: `1px solid ${theme.fgSecondaryColor}`,
       fontVariantNumeric: 'tabular-nums',
-    },
-    statisticsRow: {
-      display: 'grid',
-      gridTemplateColumns: 'max-content max-content 7ch 7ch max-content 7ch 7ch',
-      columnGap: '0.5ch',
-      lineHeight: 1,
-      whiteSpace: 'nowrap',
-      textAlign: 'right',
-    },
-    statisticsLabel: {
-      textAlign: 'left',
-    },
-    selfLabel: {
-      marginLeft: '2ch',
     },
   }),
 )

@@ -1,4 +1,5 @@
 import {StyleSheet} from 'aphrodite'
+import {withTheme} from './themes/theme'
 
 export enum FontFamily {
   MONOSPACE = '"Source Code Pro", Courier, monospace',
@@ -53,3 +54,23 @@ export const commonStyle = StyleSheet.create({
     overflow: 'hidden',
   },
 })
+
+export function animateCopyFeedback(target: Element | null | undefined) {
+  target?.animate([{opacity: 0.55}, {opacity: 1}], {duration: 400})
+}
+
+export const getTableScrollbarStyle = withTheme(theme => StyleSheet.create({
+  scrollbar: {
+    '::-webkit-scrollbar': {
+      background: theme.bgPrimaryColor,
+    },
+    '::-webkit-scrollbar-thumb': {
+      background: theme.fgSecondaryColor,
+      borderRadius: 20,
+      border: `3px solid ${theme.bgPrimaryColor}`,
+      ':hover': {
+        background: theme.fgPrimaryColor,
+      },
+    },
+  },
+}).scrollbar)

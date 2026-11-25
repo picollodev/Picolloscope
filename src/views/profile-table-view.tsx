@@ -1,15 +1,13 @@
-import {h, JSX, ComponentChild, ComponentChildren, Fragment} from 'preact'
+import {h, JSX, ComponentChild, ComponentChildren, Fragment, RefObject} from 'preact'
 import {StyleSheet, css} from 'aphrodite'
 import {Profile, ProfileFrame, FrameComparisonStatus} from '../lib/profile'
-import {formatPercent} from '../lib/utils'
-import {FontSize, Sizes, commonStyle} from './style'
+import {FontSize, Sizes, animateCopyFeedback, commonStyle, getTableScrollbarStyle} from './style'
 import {ColorChit} from './color-chit'
 import {ListItem, ScrollableListView} from './scrollable-list-view'
 import {createGetCSSColorForFrame, getFrameToColorBucket} from '../app-state/getters'
 import {memo} from 'preact/compat'
-import {useCallback, useMemo, useContext, useRef, useState} from 'preact/hooks'
+import {useCallback, useEffect, useMemo, useContext, useRef, useState} from 'preact/hooks'
 import {SandwichViewContext} from './sandwich-view'
-import {Color} from '../lib/color'
 import {useTheme, withTheme} from './themes/theme'
 import {
   SortDirection,
@@ -25,49 +23,21 @@ import {
 import {useAtom} from '../lib/atom'
 import {ActiveProfileState} from '../app-state/active-profile-state'
 import {Hovertip} from './hovertip'
+import {MetadataFormatting} from '../lib/metadata-formatting'
 import {Vec2} from '../lib/math'
 import {ProfileTableRow, useProfileTableData} from './profile-table-data'
+import {getProfileWeightStyle, ProfileValueCell} from './profile-weight-table'
 
 export function ProfileTableHeader({children}: {children: ComponentChildren}) {
-  const style = getStyle(useTheme())
+  const theme = useTheme()
+  const style = getStyle(theme)
+  const weightStyle = getProfileWeightStyle(theme)
   return (
     <table className={css(style.tableView)}>
-      <thead className={css(style.tableHeader)}>
+      <thead className={css(weightStyle.tableHeader)}>
         <tr style={{height: Sizes.FRAME_HEIGHT}}>{children}</tr>
       </thead>
     </table>
-  )
-}
-
-interface HBarProps {
-  perc: number
-}
-
-export function ProfileValueCell({profile, weight, total, barShare}: {profile: Profile; weight: number | null; total: number; barShare: number}) {
-  const style = getStyle(useTheme())
-  const showTime = useAtom(showTimeAtom)
-  return <Fragment>
-    {showTime && <Fragment>{weight === null ? '—' : profile.formatValue(weight)}{' '}</Fragment>}
-    <span className={css(style.percentText)}>{weight === null ? '—' : formatPercent(total === 0 ? 0 : 100 * weight / total)}</span>
-    {weight !== null && <HBarDisplay perc={barShare} />}
-  </Fragment>
-}
-
-export function ProfileTotal({profile, weight, total, barShare, inlineCell = false}: {profile: Profile; weight: number | null; total: number; barShare: number; inlineCell?: boolean}) {
-  const style = getStyle(useTheme())
-  const showTime = useAtom(showTimeAtom)
-  return <span className={inlineCell ? css(style.numericCell, !showTime && style.shareCell, style.inlineNumericCell) : undefined}>
-    <ProfileValueCell profile={profile} weight={weight} total={total} barShare={barShare} />
-  </span>
-}
-
-function HBarDisplay(props: HBarProps) {
-  const style = getStyle(useTheme())
-
-  return (
-    <div className={css(style.hBarDisplay)}>
-      <div className={css(style.hBarDisplayFilled)} style={{width: `${props.perc}%`}} />
-    </div>
   )
 }
 
@@ -103,7 +73,7 @@ interface ProfileTableRowViewProps {
   onMiddleClick?: (frame: ProfileFrame) => void
   getCSSColorForFrame: (frame: ProfileFrame) => string
   getDisplayName: (frame: ProfileFrame) => string
-  setHoveredFrame: (frame: ProfileFrame, event: MouseEvent) => void
+  setHoveredFrame: (frame: ProfileFrame, event: JSX.TargetedMouseEvent<HTMLTableRowElement>) => void
   clearHoveredFrame: () => void
 }
 
@@ -126,11 +96,13 @@ function formatBasisPointChange(delta: number): string {
 export function ProfileDeltaCell({profile, frame, weight, baseWeight, comparisonStatus = frame.comparisonStatus, inlineCell = false}: {
   profile: Profile; frame: ProfileFrame; weight: number; baseWeight: number; comparisonStatus?: FrameComparisonStatus; inlineCell?: boolean
 }) {
-  const style = getStyle(useTheme())
+  const theme = useTheme()
+  const style = getStyle(theme)
+  const weightStyle = getProfileWeightStyle(theme)
   const showTime = useAtom(showTimeAtom)
   const marker = comparisonStatus === FrameComparisonStatus.New ? 'new'
     : comparisonStatus === FrameComparisonStatus.Out ? 'out' : null
-  return <span className={inlineCell ? css(style.numericCell, style.deltaCell, !showTime && style.shareDeltaCell, style.inlineNumericCell) : undefined}>
+  return <span className={inlineCell ? css(weightStyle.numericCell, style.deltaCell, !showTime && style.shareDeltaCell, weightStyle.inlineNumericCell) : undefined}>
     {showTime && <Fragment>
       <span className={css(style.deltaValue)}>{profile.formatValue(weight - baseWeight)}</span>{'|'}
       <span className={css(style.relativeDelta)}>{marker ? marker.padStart(6) : formatWeightChange(weight, baseWeight)}</span>{' '}
@@ -169,7 +141,9 @@ const ProfileTableRowView = ({
   setHoveredFrame,
   clearHoveredFrame,
 }: ProfileTableRowViewProps) => {
-  const style = getStyle(useTheme())
+  const theme = useTheme()
+  const style = getStyle(theme)
+  const weightStyle = getProfileWeightStyle(theme)
   const showTime = useAtom(showTimeAtom)
 
   const frame = row.current ?? row.base!
@@ -187,6 +161,7 @@ const ProfileTableRowView = ({
   return (
     <tr
       key={`${index}`}
+      aria-selected={selected}
       onClick={setSelectedFrame.bind(null, frame)}
       onMouseDown={onMiddleClick ? event => { if (event.button === 1) event.preventDefault() } : undefined}
       onAuxClick={onMiddleClick ? event => {
@@ -197,21 +172,17 @@ const ProfileTableRowView = ({
       } : undefined}
       onMouseMove={event => setHoveredFrame(frame, event)}
       onMouseLeave={clearHoveredFrame}
-      className={css(style.tableRow, index % 2 == 0 && style.tableRowEven, selected && style.tableRowSelected)}
+      className={css(weightStyle.tableRow, index % 2 == 0 && weightStyle.tableRowEven, selected && style.tableRowSelected)}
     >
-      <td className={css(style.numericCell, !showTime && style.shareCell)}>
-        <ProfileValueCell profile={profile} weight={out ? null : totalWeight} total={totalNonIdleWeight} barShare={totalNonIdleWeight === 0 ? 0 : 100 * totalWeight / totalNonIdleWeight} />
-      </td>
+      <ProfileValueCell formatter={profile} weight={out ? null : totalWeight} total={totalNonIdleWeight} barShare={totalNonIdleWeight === 0 ? 0 : 100 * totalWeight / totalNonIdleWeight} />
       {showDiff && (
-        <td className={css(style.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)}>
+        <td className={css(weightStyle.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)}>
           <ProfileDeltaCell profile={profile} frame={frame} weight={totalWeight} baseWeight={row.base?.totalWeight ?? 0} comparisonStatus={comparisonStatus} />
         </td>
       )}
-      <td className={css(style.numericCell, !showTime && style.shareCell)}>
-        <ProfileValueCell profile={profile} weight={out ? null : selfWeight} total={totalNonIdleWeight} barShare={totalWeight === 0 ? 0 : 100 * selfWeight / totalWeight} />
-      </td>
+      <ProfileValueCell formatter={profile} weight={out ? null : selfWeight} total={totalNonIdleWeight} barShare={totalWeight === 0 ? 0 : 100 * selfWeight / totalWeight} />
       {showDiff && (
-        <td className={css(style.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)}>
+        <td className={css(weightStyle.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)}>
           <ProfileDeltaCell profile={profile} frame={frame} weight={selfWeight} baseWeight={row.base?.selfWeight ?? 0} comparisonStatus={comparisonStatus} />
         </td>
       )}
@@ -237,6 +208,8 @@ interface ProfileTableViewProps {
   setSortMethod: (sortMethod: SortMethod) => void
   searchQuery: string
   searchIsActive: boolean
+  showHoverWeights?: boolean
+  getAllInstancesFrame?: (frame: ProfileFrame) => ProfileFrame
 }
 
 export const ProfileTableView = memo(
@@ -252,8 +225,12 @@ export const ProfileTableView = memo(
     getCSSColorForFrame,
     searchQuery,
     searchIsActive,
+    showHoverWeights,
+    getAllInstancesFrame,
   }: ProfileTableViewProps) => {
-    const style = getStyle(useTheme())
+    const theme = useTheme()
+    const style = getStyle(theme)
+    const weightStyle = getProfileWeightStyle(theme)
     const metadataFormatting = useAtom(metadataFormattingAtom)
     const showDiff = tableData.showDiff
     const showTime = useAtom(showTimeAtom)
@@ -264,11 +241,16 @@ export const ProfileTableView = memo(
       [metadataFormatting],
     )
     const container = useRef<HTMLDivElement | null>(null)
-    const [hoveredFrame, setHoveredFrameState] = useState<{frame: ProfileFrame; event: MouseEvent} | null>(null)
+    useCopySelectedFrame(container, selectedFrame)
+    const selectFrame = useCallback((frame: ProfileFrame) => {
+      setSelectedFrame(frame)
+      container.current?.focus({preventScroll: true})
+    }, [setSelectedFrame])
+    const [hoveredFrame, setHoveredFrameState] = useState<{frame: ProfileFrame; event: MouseEvent; row: HTMLTableRowElement} | null>(null)
     const hoveredProfile = hoveredFrame ? profile.getFrameOwner(hoveredFrame.frame) : profile
 
-    const setHoveredFrame = useCallback((frame: ProfileFrame, event: MouseEvent) => {
-      setHoveredFrameState({frame, event})
+    const setHoveredFrame = useCallback((frame: ProfileFrame, event: JSX.TargetedMouseEvent<HTMLTableRowElement>) => {
+      setHoveredFrameState({frame, event, row: event.currentTarget})
     }, [])
     const clearHoveredFrame = useCallback(() => setHoveredFrameState(null), [])
 
@@ -327,7 +309,7 @@ export const ProfileTableView = memo(
               profile={profile}
               totalWeight={totalWeight}
               selectedFrame={selectedFrame}
-              setSelectedFrame={setSelectedFrame}
+              setSelectedFrame={selectFrame}
               onMiddleClick={onMiddleClick}
               getCSSColorForFrame={getCSSColorForFrame}
               getDisplayName={getDisplayName}
@@ -360,7 +342,7 @@ export const ProfileTableView = memo(
         totalWeight,
         profile,
         selectedFrame,
-        setSelectedFrame,
+        selectFrame,
         onMiddleClick,
         getCSSColorForFrame,
         getDisplayName,
@@ -383,25 +365,35 @@ export const ProfileTableView = memo(
     const onSelfClick = useCallback((ev: MouseEvent) => onSortClick(SortField.SELF, ev), [onSortClick])
     const onSelfDeltaClick = useCallback((ev: MouseEvent) => onSortClick(SortField.SELF_DELTA, ev), [onSortClick])
 
+    const selectedIndex = selectedFrame == null ? null : tableData.getIndexForFrame(selectedFrame)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target !== event.currentTarget || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+
+      event.preventDefault()
+      const index = selectedIndex == null ? 0 : selectedIndex + (event.key === 'ArrowUp' ? -1 : 1)
+      const row = tableData.rowList[index]
+      if (row) setSelectedFrame(row.current ?? row.base!)
+    }
+
     return (
-      <div className={css(commonStyle.vbox, style.profileTableView)} ref={container}>
+      <div className={css(commonStyle.vbox, style.profileTableView)} ref={container} tabIndex={-1} onKeyDown={onKeyDown}>
         <ProfileTableHeader>
-              <th className={css(style.numericHeader, !showTime && style.shareCell)} onClick={onTotalClick}>
+              <th className={css(weightStyle.numericCell, !showTime && weightStyle.shareCell)} onClick={onTotalClick}>
                 <SortIcon activeDirection={sortField === SortField.TOTAL ? sortMethod.direction : null} />
                 Total
               </th>
               {showDiff && (
-                <th className={css(style.numericHeader, style.deltaCell, !showTime && style.shareDeltaCell)} onClick={onTotalDeltaClick}>
+                <th className={css(weightStyle.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)} onClick={onTotalDeltaClick}>
                   <SortIcon activeDirection={sortMethod.field === SortField.TOTAL_DELTA ? sortMethod.direction : null} />
                   Δ Total
                 </th>
               )}
-              <th className={css(style.numericHeader, !showTime && style.shareCell)} onClick={onSelfClick}>
+              <th className={css(weightStyle.numericCell, !showTime && weightStyle.shareCell)} onClick={onSelfClick}>
                 <SortIcon activeDirection={sortField === SortField.SELF ? sortMethod.direction : null} />
                 Self
               </th>
               {showDiff && (
-                <th className={css(style.numericHeader, style.deltaCell, !showTime && style.shareDeltaCell)} onClick={onSelfDeltaClick}>
+                <th className={css(weightStyle.numericCell, style.deltaCell, !showTime && style.shareDeltaCell)} onClick={onSelfDeltaClick}>
                   <SortIcon activeDirection={sortMethod.field === SortField.SELF_DELTA ? sortMethod.direction : null} />
                   Δ Self
                 </th>
@@ -413,9 +405,9 @@ export const ProfileTableView = memo(
         <ScrollableListView
           axis={'y'}
           items={listItems}
-          className={css(style.scrollView)}
+          className={css(style.scrollView, getTableScrollbarStyle(theme))}
           renderItems={renderItems}
-          indexInView={selectedFrame == null ? null : tableData.getIndexForFrame(selectedFrame)}
+          indexInView={selectedIndex}
         />
         {container.current != null && (
           <Hovertip
@@ -429,8 +421,11 @@ export const ProfileTableView = memo(
                   )
             }
             frame={hoveredFrame?.frame ?? null}
-            formatValue={hoveredProfile.formatValue.bind(hoveredProfile)}
+            anchorRow={hoveredFrame?.row}
+            getAllInstancesFrame={getAllInstancesFrame}
+            formatter={hoveredProfile}
             totalWeight={hoveredProfile === profile ? totalWeight : hoveredProfile.getTotalNonIdleWeight()}
+            showWeights={showHoverWeights}
           />
         )}
       </div>
@@ -444,79 +439,26 @@ const getStyle = withTheme(theme =>
       background: theme.bgPrimaryColor,
       height: '100%',
       position: 'relative',
+      outline: 'none',
     },
     scrollView: {
       overflowY: 'auto',
       overflowX: 'hidden',
       flexGrow: 1,
-      '::-webkit-scrollbar': {
-        background: theme.bgPrimaryColor,
-      },
-      '::-webkit-scrollbar-thumb': {
-        background: theme.fgSecondaryColor,
-        borderRadius: 20,
-        border: `3px solid ${theme.bgPrimaryColor}`,
-        ':hover': {
-          background: theme.fgPrimaryColor,
-        },
-      },
     },
     tableView: {
       width: '100%',
       fontSize: FontSize.LABEL,
       background: theme.bgPrimaryColor,
     },
-    tableHeader: {
-      borderBottom: `2px solid ${theme.bgSecondaryColor}`,
-      textAlign: 'center',
-      color: theme.fgPrimaryColor,
-      userSelect: 'none',
-    },
     sortIcon: {
       position: 'relative',
       top: 1,
       marginRight: Sizes.FRAME_HEIGHT / 4,
     },
-    tableRow: {
-      background: theme.bgPrimaryColor,
-      height: Sizes.FRAME_HEIGHT,
-    },
-    tableRowEven: {
-      background: theme.bgSecondaryColor,
-    },
     tableRowSelected: {
       background: theme.selectionPrimaryColor,
       color: theme.altFgPrimaryColor,
-    },
-    numericHeader: {
-      textOverflow: 'ellipsis',
-      overflow: 'hidden',
-      whiteSpace: 'nowrap',
-      position: 'relative',
-      textAlign: 'right',
-      paddingLeft: Sizes.FRAME_HEIGHT / 4,
-      paddingRight: Sizes.FRAME_HEIGHT / 2,
-      width: 5 * Sizes.FRAME_HEIGHT,
-      minWidth: 5 * Sizes.FRAME_HEIGHT,
-    },
-    numericCell: {
-      textOverflow: 'ellipsis',
-      overflow: 'hidden',
-      whiteSpace: 'nowrap',
-      position: 'relative',
-      textAlign: 'right',
-      paddingLeft: Sizes.FRAME_HEIGHT / 4,
-      paddingRight: Sizes.FRAME_HEIGHT / 2,
-      width: 5 * Sizes.FRAME_HEIGHT,
-      minWidth: 5 * Sizes.FRAME_HEIGHT,
-    },
-    inlineNumericCell: {
-      display: 'inline-block',
-      verticalAlign: 'top',
-    },
-    shareCell: {
-      width: '8ch',
-      minWidth: '8ch',
     },
     deltaCell: {
       width: '24ch',
@@ -543,31 +485,12 @@ const getStyle = withTheme(theme =>
       textAlign: 'right',
       whiteSpace: 'pre',
     },
-    percentText: {
-      display: 'inline-block',
-      minWidth: '6ch',
-      textAlign: 'right',
-    },
     textCell: {
       textOverflow: 'ellipsis',
       overflow: 'hidden',
       whiteSpace: 'nowrap',
       width: '100%',
       maxWidth: 0,
-    },
-    hBarDisplay: {
-      position: 'absolute',
-      background: Color.fromCSSHex(theme.weightColor).withAlpha(0.2).toCSS(),
-      bottom: 2,
-      height: 2,
-      width: `calc(100% - ${Sizes.FRAME_HEIGHT}px)`,
-      right: Sizes.FRAME_HEIGHT / 2,
-    },
-    hBarDisplayFilled: {
-      height: '100%',
-      position: 'absolute',
-      background: theme.weightColor,
-      right: 0,
     },
     matched: {
       borderBottom: `2px solid ${theme.fgPrimaryColor}`,
@@ -617,6 +540,24 @@ export const ProfileTableViewContainer = memo((ownProps: ProfileTableViewContain
       setSortMethod={tableSortMethodAtom.set}
       searchIsActive={searchIsActive}
       searchQuery={searchQuery}
+      showHoverWeights={false}
     />
   )
 })
+
+export function useCopySelectedFrame(container: RefObject<HTMLElement>, frame: ProfileFrame | null) {
+  useEffect(() => {
+    if (frame == null) return
+
+    const onCopy = (event: ClipboardEvent) => {
+      if (document.activeElement !== container.current || event.defaultPrevented || !event.clipboardData) return
+      if (document.getSelection()?.isCollapsed === false) return
+
+      event.clipboardData.setData('text/plain', frame.getDisplayName(MetadataFormatting.FULL))
+      event.preventDefault()
+      animateCopyFeedback(container.current?.querySelector('[aria-selected="true"]'))
+    }
+    document.addEventListener('copy', onCopy)
+    return () => document.removeEventListener('copy', onCopy)
+  }, [container, frame])
+}
