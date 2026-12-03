@@ -6,12 +6,12 @@
   "repository": "picollodev/picolloscope",
   "main": "index.js",
   "scripts": {
-    "build": "./scripts/prepack.sh --outdir \"$(pwd)/dist/release\" --protocol file",
+    "build": "bash ./scripts/prepack.sh --outdir \"$(pwd)/dist/release\" --protocol file",
     "lint": "eslint 'src/**/*.ts' 'src/**/*.tsx'",
     "jest": "jest --runInBand",
     "coverage": "npm run jest -- --coverage",
     "typecheck": "tsc --noEmit",
-    "test": "./scripts/ci.sh",
+    "test": "bash ./scripts/ci.sh",
     "serve": "tsx scripts/dev-server.ts"
   },
   "files": [
