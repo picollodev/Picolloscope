@@ -8,4 +8,4 @@ cd "$REPOSITORY_ROOT"
 
 npm run build
 dotnet pack scripts/Picollo.Picolloscope.csproj \
-  --output "$REPOSITORY_ROOT/dist"
+  --output "$REPOSITORY_ROOT/dist" "$@"

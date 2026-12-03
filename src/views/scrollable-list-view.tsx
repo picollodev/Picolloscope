@@ -36,14 +36,15 @@ export const ScrollableListView = ({items, axis, renderItems, className, indexIn
     const viewport = viewportRef.current
     if (!viewport || viewportSize == null || indexInView == null) return
     const start = items.reduce((offset, item, index) => index < indexInView ? offset + item.size : offset, 0)
-    const end = start + items[indexInView].size
+    const end = start + items[indexInView].size + (items[indexInView + 1]?.size ?? 0)
+    const visibleSize = axis === 'x' ? viewport.clientWidth : viewport.clientHeight
     const scrollOffset = viewport[scrollLeftOrScrollTop]
     if (start < scrollOffset) {
       viewport.scrollTo({[leftOrTop]: start})
-    } else if (end > scrollOffset + viewportSize) {
-      viewport.scrollTo({[leftOrTop]: end - viewportSize})
+    } else if (end > scrollOffset + visibleSize) {
+      viewport.scrollTo({[leftOrTop]: Math.min(start, end - visibleSize)})
     }
-  }, [indexInView, items, viewportSize, scrollLeftOrScrollTop, leftOrTop])
+  }, [axis, indexInView, items, viewportSize, scrollLeftOrScrollTop, leftOrTop])
 
   const viewportCallback = useCallback(
     (viewport: HTMLDivElement | null) => {
@@ -56,7 +57,7 @@ export const ScrollableListView = ({items, axis, renderItems, className, indexIn
       }
       viewportRef.current = viewport
     },
-    [setViewportSize, widthOrHeight, leftOrTop],
+    [setViewportSize, widthOrHeight],
   )
 
   const rangeResult: RangeResult | null = useMemo(() => {

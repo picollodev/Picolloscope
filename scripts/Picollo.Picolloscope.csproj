@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">0.0.0-local</PackageVersion>
     <NuspecFile>Picollo.Picolloscope.nuspec</NuspecFile>
-    <NuspecProperties></NuspecProperties>
+    <NuspecProperties>version=$(PackageVersion)</NuspecProperties>
     <NuspecBasePath>..</NuspecBasePath>
   </PropertyGroup>
 </Project>

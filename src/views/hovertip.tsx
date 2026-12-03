@@ -71,15 +71,10 @@ export function Hovertip(props: HovertipProps) {
     return cancelClose
   }, [props.frame, props.node, props.anchorRow, hasTarget, cancelClose])
 
-  if (!visible || content.current == null) return null
-
-  const {containerSize} = props
-  const {frame, node, offset, anchorRow} = content.current
-  const moduleKind = frame.moduleKind
-  const allInstancesFrame = props.getAllInstancesFrame?.(frame) ?? frame
-  const containerWidth = containerSize.x
-  const containerHeight = containerSize.y
-  const sourceCodeLink = getSourceCodeLink(frame, urlParams.sourceLinks)
+  const hoverContent = content.current
+  const offset = hoverContent?.offset ?? Vec2.zero
+  const anchorRow = hoverContent?.anchorRow
+  const {x: containerWidth, y: containerHeight} = props.containerSize
 
   const OFFSET_FROM_MOUSE = 7
 
@@ -124,6 +119,13 @@ export function Hovertip(props: HovertipProps) {
     },
     [containerWidth, containerHeight, offset.x, offset.y, anchorRow, anchorName],
   )
+
+  if (!visible || hoverContent == null) return null
+
+  const {frame, node} = hoverContent
+  const moduleKind = frame.moduleKind
+  const allInstancesFrame = props.getAllInstancesFrame?.(frame) ?? frame
+  const sourceCodeLink = getSourceCodeLink(frame, urlParams.sourceLinks)
 
   return (
     <div

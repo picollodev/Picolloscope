@@ -96,9 +96,12 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number};
     ? rows.filter(({profile, node}) => !node.isRoot && getMatch(profile, node.frame))
     : [], [rows, getMatch])
   const matchIndex = matches.findIndex(row => row.node === state.selected)
-  const previousFilter = useRef(filter)
+  const previousSearch = useRef<{filter: typeof filter; searchIsActive?: boolean}>({filter})
   useEffect(() => {
-    if (previousFilter.current && !filter && state.selected) {
+    const previous = previousSearch.current
+    if (filter === previous.filter && searchIsActive === previous.searchIsActive) return
+
+    if (previous.filter && !filter && state.selected) {
       const expanded = new Set(state.expanded)
       for (let node = state.selected.parent; node; node = node.parent) {
         if (node.isRoot) expanded.delete(node)
@@ -106,14 +109,14 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number};
       }
       profileGroupAtom.setCallTreeViewState({...state, filter: undefined, expanded})
     } else if (searchIsActive) {
-      const selected = filter && (filter !== previousFilter.current || selectedIndex < 0)
+      const selected = filter && (filter !== previous.filter || selectedIndex < 0)
         ? matches[0]?.node ?? null : state.selected
       if (selected !== state.selected || state.filter) {
         profileGroupAtom.setCallTreeViewState({...state, filter: undefined, selected})
       }
     }
-    previousFilter.current = filter
-  }, [filter, searchIsActive])
+    previousSearch.current = {filter, searchIsActive}
+  }, [filter, searchIsActive, matches, selectedIndex, state])
   const selectMatch = (direction: number) => {
     if (!matches.length) return
     const index = matchIndex < 0 ? (direction > 0 ? 0 : matches.length - 1)
