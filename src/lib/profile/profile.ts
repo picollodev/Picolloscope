@@ -1,8 +1,9 @@
 import { isZeroPercent, lastOf, matchesPrefix } from '../utils'
 import { ValueFormatter, RawValueFormatter } from '../value-formatters'
 import { InputFormat } from '../input-format-spec'
-import { ProfileFrame, CallTreeNode, ProfileKind, FrameVisibility } from './types'
+import { ProfileFrame, CallTreeNode, ProfileKind, FrameVisibility, NativeFrameMode } from './types'
 import { enableSampledTimeline } from '../features'
+import { preserveFrameColorAssignments } from '../frame-colors'
 import {indexMethodFrames, MethodFrame} from './frame-matching'
 
 export class Profile {
@@ -57,8 +58,8 @@ export class Profile {
     const namespace = info.methodMetadata?.declaringType.namespace
     const ignoreSelfWeight =
       !!namespace && (this.ignoredNamespacePrefixes?.some(prefix => matchesPrefix(namespace, prefix)) ?? false)
-    const isNative = info.type != null && this.metadata.frameTypes?.[info.type] === 'native'
-    const newFrame = new ProfileFrame(frameIdx, info, ignoreSelfWeight, isNative)
+    const frameType = info.type == null ? undefined : this.metadata.frameTypes?.[info.type]
+    const newFrame = new ProfileFrame(frameIdx, info, ignoreSelfWeight, frameType)
     map.set(frameIdx, newFrame)
     this.methodFrames = undefined
     return newFrame
@@ -87,6 +88,8 @@ export class Profile {
   }
 
   private totalNonIdleWeight: number | null = null
+  // Empty samples also end at the root. Only attributed native weight is active.
+  private nonIdleRootSelfWeight = 0
   private baseTotalNonIdleWeight?: number
 
   setBaseTotalNonIdleWeight(weight: number): void {
@@ -95,9 +98,13 @@ export class Profile {
 
   getTotalNonIdleWeight() {
     if (this.totalNonIdleWeight === null) {
-      this.totalNonIdleWeight = this.groupedCalltreeRoot.children.reduce((n, c) => n + c.totalWeight, 0)
+      this.totalNonIdleWeight = this.groupedCalltreeRoot.children.reduce((n, c) => n + c.totalWeight, this.nonIdleRootSelfWeight)
     }
     return this.totalNonIdleWeight
+  }
+
+  getNonIdleRootSelfWeight() {
+    return this.nonIdleRootSelfWeight
   }
 
   getWeightShareBasisPointDelta(weight: number, baseWeight: number): number {
@@ -756,4 +763,60 @@ export class Profile {
     if (hideNoise !== undefined) visit(this.appendOrderCalltreeRoot, true, false)
   }
 
+  static createNativeFrameTransform(
+    sourceMetadata: InputFormat.Metadata,
+    mode: Exclude<NativeFrameMode, NativeFrameMode.Method>,
+  ): (source: Profile) => Profile {
+    const metadata = {...sourceMetadata, frames: sourceMetadata.frames.slice()}
+    preserveFrameColorAssignments(metadata)
+    const nativeKeys = new Map<string | undefined, number>()
+    const getNativeKey = (module?: string) => {
+      let key = nativeKeys.get(module)
+      if (key === undefined) {
+        key = metadata.frames.length
+        metadata.frames.push({name: module ?? '[native]', file: module})
+        nativeKeys.set(module, key)
+      }
+      return key
+    }
+
+    return source => {
+      const profile = new Profile(source.tid, metadata, source.totalWeight)
+      profile.name = source.name
+      profile.valueFormatter = source.valueFormatter
+
+      const stack: InputFormat.SampledStack = []
+      const visit = (node: CallTreeNode, managedDepth: number) => {
+        const {type, file, methodMetadata} = node.frame.frameInfo
+        const frameType = type == null ? undefined : sourceMetadata.frameTypes?.[type]
+        const native = node.frame.isNative
+
+        if (native && mode === NativeFrameMode.Hidden) {
+          if (node.selfWeight !== 0) {
+            if (managedDepth === 0) profile.nonIdleRootSelfWeight += node.selfWeight
+            else profile.insertGroupedSample(stack, 0, managedDepth, node.selfWeight)
+          }
+          for (const child of node.children) visit(child, managedDepth)
+          return
+        }
+
+        const key = native
+          ? getNativeKey(mode === NativeFrameMode.Module ? file || (node.frame.isKernel ? '[kernel]' : '[unknown]') : undefined)
+          : node.frame.key
+        const push = !native || lastOf(stack) !== key
+        if (push) stack.push(key)
+        if (frameType === 'managed' || methodMetadata) managedDepth = stack.length
+        if (node.selfWeight !== 0 || mode === NativeFrameMode.Hidden || node.children.length === 0) {
+          profile.insertGroupedSample(stack, 0, stack.length, node.selfWeight)
+        }
+        for (const child of node.children) visit(child, managedDepth)
+        if (push) stack.pop()
+      }
+
+      // The grouped tree already contains the effective weights after import filtering.
+      for (const child of source.groupedCalltreeRoot.children) visit(child, 0)
+      profile.sortGroupedCallTree()
+      return profile
+    }
+  }
 }

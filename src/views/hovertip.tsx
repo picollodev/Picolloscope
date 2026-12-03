@@ -75,6 +75,7 @@ export function Hovertip(props: HovertipProps) {
 
   const {containerSize} = props
   const {frame, node, offset, anchorRow} = content.current
+  const moduleKind = frame.moduleKind
   const allInstancesFrame = props.getAllInstancesFrame?.(frame) ?? frame
   const containerWidth = containerSize.x
   const containerHeight = containerSize.y
@@ -147,6 +148,7 @@ export function Hovertip(props: HovertipProps) {
           <div className={css(style.frameDetail, style.moduleName)}>
             {frame.file}
             {frame.line != null ? `:${frame.line}` : null}
+            {moduleKind ? ` (${moduleKind[0].toUpperCase()})` : null}
           </div>
         ) : undefined}
         {props.showWeights !== false && (

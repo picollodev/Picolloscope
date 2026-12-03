@@ -1,23 +1,33 @@
 import { ApplicationProps } from './application'
 import { h, JSX, Fragment } from 'preact'
-import { useCallback, useState, useEffect } from 'preact/hooks'
+import { useCallback, useState, useEffect, useRef } from 'preact/hooks'
 import { StyleSheet, css } from 'aphrodite'
 import { Sizes, FontFamily, FontSize, Duration, ZIndex } from './style'
 import { ProfileSelect } from './profile-select'
-import { Profile } from '../lib/profile'
-import { objectsHaveShallowEquality } from '../lib/utils'
 import { colorSchemeToSvg, useTheme, withTheme } from './themes/theme'
+import { darkTheme } from './themes/dark-theme'
 import { ViewMode } from '../lib/view-mode'
-import { viewModeAtom, diffViewAtom, profileGroupAtom, showTimeAtom } from '../app-state'
-import { ProfileGroupState, getProfileGroupToView } from '../app-state/profile-group'
+import { viewModeAtom, diffViewAtom, nativeFrameModeAtom, profileGroupAtom, showTimeAtom } from '../app-state'
+import { getProfileGroupToView } from '../app-state/profile-group'
 import { colorSchemeAtom } from '../app-state/color-scheme'
 import { useAtom } from '../lib/atom'
 import { enableTimelineView } from '../lib/features'
+import { MetadataFormatting } from '../lib/metadata-formatting'
+import { NativeFrameMode } from '../lib/profile'
 
 interface ToolbarProps extends ApplicationProps {
   browseForFile(): void
   toggleDiff(): void
 }
+
+const methodNameShortcut = {
+  keys: 'm',
+  action: <Fragment>Cycle <b style={{fontWeight: 'bold'}}>m</b>ethod name formatting</Fragment>,
+} as const
+const nativeFrameShortcut = {
+  keys: 'n',
+  action: <Fragment>Cycle <b style={{fontWeight: 'bold'}}>n</b>ative frame display</Fragment>,
+} as const
 
 const keyboardShortcuts = [
   { keys: '+', action: 'Zoom in' },
@@ -31,7 +41,8 @@ const keyboardShortcuts = [
   { keys: 'h', action: <Fragment>Toggle <b style={{fontWeight: 'bold'}}>h</b>iding zero and trivial roots</Fragment> },
   { keys: 't', action: <Fragment>Toggle <b style={{fontWeight: 'bold'}}>t</b>ime details</Fragment> },
   { keys: 'r', action: <Fragment>Toggle <b style={{fontWeight: 'bold'}}>r</b>ecursion collapse</Fragment> },
-  { keys: 'm', action: <Fragment>Cycle <b style={{fontWeight: 'bold'}}>m</b>ethod name formatting</Fragment> },
+  methodNameShortcut,
+  nativeFrameShortcut,
   { keys: '. or >', action: 'Go to next profile/thread if one is available' },
   { keys: ', or <', action: 'Go to previous profile/thread if one is available' },
   { keys: 'p', action: <Fragment>Open the <b style={{fontWeight: 'bold'}}>p</b>rofile/thread selector if available</Fragment> },
@@ -40,6 +51,9 @@ const keyboardShortcuts = [
   { keys: 'shift+d', action: 'Invert comparison' },
   { keys: 'f', action: <Fragment><b style={{fontWeight: 'bold'}}>F</b>ind a symbol</Fragment> },
 ]
+const shortcutKeyWidth = Math.max(...keyboardShortcuts.map(({keys}) => keys.length))
+const notificationHoldMs = 500
+const notificationFadeMs = 1500
 
 const licenseLinks = [
   { href: 'https://github.com/picollodev/Picolloscope', label: 'GitHub' },
@@ -98,27 +112,6 @@ function ToolbarLeftContent(props: ToolbarProps) {
   )
 }
 
-const getCachedProfileList = (() => {
-  // TODO(jlfwong): It would be nice to just implement this as useMemo, but if
-  // we do that using profileGroup or profileGroup.profiles as the cache key,
-  // then it will invalidate whenever *anything* changes, because
-  // profileGroup.profiles is ProfileState[], which contains component state
-  // information for each tab for each profile. So whenever any property in any
-  // persisted view state changes for *any* view in *any* profile, the profiles
-  // list will get re-generated.
-  let cachedProfileList: Profile[] | null = null
-
-  return (profileGroup: ProfileGroupState): Profile[] | null => {
-    let nextProfileList = profileGroup?.profiles.map(p => p.profile) || null
-
-    if (cachedProfileList === null || (nextProfileList != null && !objectsHaveShallowEquality(cachedProfileList, nextProfileList))) {
-      cachedProfileList = nextProfileList
-    }
-
-    return cachedProfileList
-  }
-})()
-
 function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
   const style = getStyle(useTheme())
 
@@ -129,7 +122,7 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
   const source = props.profileGroup?.source
   const showComparison = diffView && !!source?.baseProfileGroup
   const inverted = !!props.profileGroup?.comparisonInverted
-  const profiles = getCachedProfileList(profileGroup)
+  const profiles = profileGroup?.source.profiles
   const [profileSelectShown, setProfileSelectShown] = useState(false)
 
   const openProfileSelect = useCallback(() => {
@@ -220,7 +213,27 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
   )
 }
 
-function ShortcutsPopup({ close, embedded }: { close(): void; embedded: boolean }) {
+function ShortcutRow({shortcut, value, inHeader = false}: {
+  shortcut: (typeof keyboardShortcuts)[number]
+  value?: string
+  inHeader?: boolean
+}) {
+  const style = getStyle(useTheme())
+  return (
+    <Fragment>
+      <div className={css(style.shortcutsKeys)}>{shortcut.keys}</div>
+      <div className={css(!inHeader && style.shortcutsAction)}>
+        {shortcut.action}{value && <Fragment>: <b style={{fontWeight: 'bold'}}>{value}</b></Fragment>}
+      </div>
+    </Fragment>
+  )
+}
+
+function ShortcutsPopup({close, embedded, currentValues}: {
+  close(): void
+  embedded: boolean
+  currentValues: Partial<Record<string, string>>
+}) {
   const style = getStyle(useTheme())
 
   useEffect(() => {
@@ -238,18 +251,15 @@ function ShortcutsPopup({ close, embedded }: { close(): void; embedded: boolean 
   return (
     <div className={css(style.shortcutsOverlay)} onClick={close}>
       <div className={css(style.shortcutsPopup)} onClick={ev => ev.stopPropagation()}>
-        <div className={css(style.shortcutsHeader)}>
+        <div className={css(style.shortcutsHeader, style.shortcutsHeaderColors)}>
           <div className={css(style.shortcutsTitle)}>Info</div>
           <button className={css(style.shortcutsClose)} onClick={close}>
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x-icon lucide-x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
         </div>
         <div className={css(style.shortcutsList)}>
-          {keyboardShortcuts.filter(({ keys }) => !embedded || (keys !== 'd' && keys !== 'shift+d')).map(({ keys, action }) => (
-            <div className={css(style.shortcutsRow)} key={keys}>
-              <div className={css(style.shortcutsKeys)}>{keys}</div>
-              <div className={css(style.shortcutsAction)}>{action}</div>
-            </div>
+          {keyboardShortcuts.filter(({keys}) => !embedded || (keys !== 'd' && keys !== 'shift+d')).map(shortcut => (
+            <ShortcutRow key={shortcut.keys} shortcut={shortcut} value={currentValues[shortcut.keys]} />
           ))}
         </div>
         <div className={css(style.shortcutsFooter)}>
@@ -315,6 +325,25 @@ export function Toolbar(props: ToolbarProps) {
   const [shortcutsShown, setShortcutsShown] = useState(false)
   const openShortcuts = useCallback(() => setShortcutsShown(true), [setShortcutsShown])
   const closeShortcuts = useCallback(() => setShortcutsShown(false), [setShortcutsShown])
+  const formatting = props.metadataFormatting
+  const nativeMode = props.profileGroup?.nativeFrameMode ?? nativeFrameModeAtom.get()
+  const currentValues = {
+    m: MetadataFormatting[formatting].toLowerCase(),
+    n: NativeFrameMode[nativeMode].toLowerCase(),
+  }
+  const previousModes = useRef({formatting, nativeMode})
+  const [notification, setNotification] = useState<typeof methodNameShortcut | typeof nativeFrameShortcut | null>(null)
+  useEffect(() => {
+    const previous = previousModes.current
+    previousModes.current = {formatting, nativeMode}
+    const shortcut = previous.nativeMode !== nativeMode ? nativeFrameShortcut
+      : previous.formatting !== formatting ? methodNameShortcut : null
+    if (!shortcut) return
+
+    setNotification(shortcut)
+    const timeout = window.setTimeout(() => setNotification(null), notificationHoldMs + notificationFadeMs)
+    return () => window.clearTimeout(timeout)
+  }, [formatting, nativeMode])
 
   return (
     <div className={css(style.toolbar)}>
@@ -327,13 +356,26 @@ export function Toolbar(props: ToolbarProps) {
       <div className={css(style.toolbarRight)}>
         <ToolbarRightContent {...props} openShortcuts={openShortcuts} />
       </div>
-      {shortcutsShown && <ShortcutsPopup close={closeShortcuts} embedded={props.urlParams.embedded === true} />}
+      {shortcutsShown
+        ? <ShortcutsPopup close={closeShortcuts} embedded={props.urlParams.embedded === true} currentValues={currentValues} />
+        : notification && (
+          <div
+            key={`${formatting}:${nativeMode}`}
+            className={css(style.shortcutsPopup, style.shortcutsHeaderColors, style.shortcutNotification)}
+            role='status'
+          >
+            <div className={css(style.shortcutsList, style.shortcutNotificationRow)}>
+              <ShortcutRow shortcut={notification} value={currentValues[notification.keys]} inHeader />
+            </div>
+          </div>
+        )}
     </div>
   )
 }
 
-const getStyle = withTheme(theme =>
-  StyleSheet.create({
+const getStyle = withTheme(theme => {
+  const shortcutsBorder = `1px solid ${theme === darkTheme ? theme.altFgPrimaryColor : theme.altBgSecondaryColor}`
+  return StyleSheet.create({
     toolbar: {
       display: 'grid',
       gridTemplateColumns: 'auto minmax(0, 1fr) auto',
@@ -446,7 +488,7 @@ const getStyle = withTheme(theme =>
       padding: 0,
       background: theme.bgPrimaryColor,
       color: theme.fgPrimaryColor,
-      border: `1px solid ${theme.altBgSecondaryColor}`,
+      border: shortcutsBorder,
       boxShadow: '0 4px 18px rgba(0, 0, 0, 0.35)',
       textAlign: 'left',
       lineHeight: '18px',
@@ -463,10 +505,12 @@ const getStyle = withTheme(theme =>
     shortcutsHeader: {
       position: 'relative',
       height: Sizes.TOOLBAR_HEIGHT,
-      background: theme.altBgPrimaryColor,
-      color: theme.altFgPrimaryColor,
       fontSize: FontSize.TITLE,
       lineHeight: `${Sizes.TOOLBAR_HEIGHT}px`,
+    },
+    shortcutsHeaderColors: {
+      background: theme === darkTheme ? theme.altFgPrimaryColor : theme.altBgPrimaryColor,
+      color: theme === darkTheme ? theme.altBgPrimaryColor : theme.altFgPrimaryColor,
     },
     shortcutsTitle: {
       position: 'absolute',
@@ -491,25 +535,36 @@ const getStyle = withTheme(theme =>
       padding: 1,
       margin: 0,
       background: 'transparent',
-      color: theme.altFgPrimaryColor,
+      color: 'inherit',
       font: 'inherit',
       cursor: 'pointer',
       ':hover': {
-        background: '#555555',
+        background: theme === darkTheme ? theme.altFgSecondaryColor : '#555555',
       },
     },
     shortcutsList: {
       display: 'grid',
-      gridTemplateColumns: 'max-content 1fr',
+      gridTemplateColumns: `${shortcutKeyWidth}ch 1fr`,
       columnGap: '16px',
       rowGap: '4px',
       padding: 12,
     },
-    shortcutsRow: {
-      display: 'contents',
+    shortcutNotification: {
+      pointerEvents: 'none',
+      zIndex: ZIndex.SHORTCUTS,
+      animationName: [{from: {opacity: 1}, to: {opacity: 0}}],
+      animationDelay: `${notificationHoldMs}ms`,
+      animationDuration: `${notificationFadeMs}ms`,
+      animationTimingFunction: 'linear',
+      animationFillMode: 'forwards',
+    },
+    shortcutNotificationRow: {
+      boxSizing: 'border-box',
+      minHeight: Sizes.TOOLBAR_HEIGHT,
+      paddingBlock: 0,
+      alignItems: 'center',
     },
     shortcutsKeys: {
-      color: theme.fgPrimaryColor,
       whiteSpace: 'nowrap',
     },
     shortcutsAction: {
@@ -520,7 +575,7 @@ const getStyle = withTheme(theme =>
       gap: '12px',
       marginTop: 10,
       padding: '8px 12px 12px',
-      borderTop: `1px solid ${theme.altBgSecondaryColor}`,
+      borderTop: shortcutsBorder,
       fontSize: FontSize.LABEL,
       lineHeight: '14px',
     },
@@ -531,5 +586,5 @@ const getStyle = withTheme(theme =>
         color: theme.selectionSecondaryColor,
       },
     },
-  }),
-)
+  })
+})

@@ -4,18 +4,24 @@ import {getURLParams, URLParams} from '../lib/url-params'
 import {ProfileGroupAtom} from './profile-group'
 import {Vec2} from '../lib/math'
 import {MetadataFormatting} from '../lib/metadata-formatting'
+import {NativeFrameMode} from '../lib/profile'
 
-function createStoredAtom<T extends boolean | number>(defaultValue: T, name: string, values: readonly T[]): Atom<T> {
+function createStoredAtom<T extends boolean | number>(
+  defaultValue: T,
+  name: string,
+  values: readonly T[],
+  serialize: (value: T) => string = String,
+): Atom<T> {
   const key = `speedscope-${name}`
   let value = defaultValue
   try {
     const stored = window.localStorage.getItem(key)
-    value = values.find(candidate => String(candidate) === stored) ?? defaultValue
+    value = values.find(candidate => serialize(candidate) === stored) ?? defaultValue
   } catch {}
   const atom = new Atom<T>(value, name)
   atom.subscribe(() => {
     try {
-      window.localStorage.setItem(key, String(atom.get()))
+      window.localStorage.setItem(key, serialize(atom.get()))
     } catch {}
   })
   return atom
@@ -51,6 +57,13 @@ export const metadataFormattingAtom = new Atom<MetadataFormatting>(
 metadataFormattingAtom.subscribe(() => {
   window.localStorage[metadataFormattingStorageKey] = MetadataFormatting[metadataFormattingAtom.get()]
 })
+
+export const nativeFrameModeAtom = createStoredAtom<NativeFrameMode>(
+  NativeFrameMode.Module,
+  'native-frame-mode',
+  [NativeFrameMode.Method, NativeFrameMode.Hidden, NativeFrameMode.Collapsed, NativeFrameMode.Module],
+  mode => NativeFrameMode[mode],
+)
 
 // The query used in top-level views
 //

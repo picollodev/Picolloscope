@@ -129,21 +129,26 @@ export class Application extends StatelessComponent<ApplicationProps> {
     return this.props.urlParams.embedded === true
   }
 
-  private async loadProfile(loader: () => Promise<ProfileGroup | null>) {
+  private async loadProfile(loader: () => Promise<ProfileGroup | null | undefined>) {
     this.props.setError(false)
     this.props.setLoading(true)
     await new Promise(resolve => setTimeout(resolve, 0))
 
-    if (!this.props.glCanvas && this.props.viewMode !== ViewMode.CALL_TREE) return
-
     console.time('import')
 
-    let profileGroup: ProfileGroup | null = null
+    let profileGroup: ProfileGroup | null | undefined
     try {
       profileGroup = await loader()
     } catch (e) {
       console.log('Failed to load format', e)
       this.props.setError(true)
+      this.props.setLoading(false)
+      return
+    } finally {
+      console.timeEnd('import')
+    }
+
+    if (profileGroup === undefined) {
       this.props.setLoading(false)
       return
     }
@@ -172,8 +177,6 @@ export class Application extends StatelessComponent<ApplicationProps> {
     if (this.props.urlParams.viewMode != null && (enableTimelineView || this.props.urlParams.viewMode !== ViewMode.CHRONO_FLAME_CHART)) {
       this.props.setViewMode(this.props.urlParams.viewMode)
     }
-
-    console.timeEnd('import')
 
     this.props.setProfileGroup(profileGroup)
     this.props.setLoading(false)
@@ -289,12 +292,8 @@ export class Application extends StatelessComponent<ApplicationProps> {
       if (!file) return
       this.loadProfile(async () => {
         const base = await importProfilesFromFile(file, this.props.urlParams)
-        if (!base || base.profiles.length === 0) return base
-        attachBaseProfileGroup(group, base)
-        // Refresh profile-keyed caches after attachment adds comparison frames.
-        group.profiles.forEach((profile, index) => {
-          group.profiles[index] = profile.shallowClone()
-        })
+        if (!base) return null
+        if (!attachBaseProfileGroup(group, base)) return
         diffViewAtom.set(true)
         return group
       })
@@ -317,6 +316,9 @@ export class Application extends StatelessComponent<ApplicationProps> {
     } else if (ev.key === 't') {
       ev.preventDefault()
       showTimeAtom.set(!showTimeAtom.get())
+    } else if (ev.key.toLowerCase() === 'n') {
+      ev.preventDefault()
+      profileGroupAtom.cycleNativeFrameMode()
     } else if (ev.key.toLowerCase() === 'd' && !this.isEmbedded()) {
       ev.preventDefault()
       if (ev.shiftKey) profileGroupAtom.toggleComparisonInverted()
@@ -466,7 +468,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
       return this.renderLanding()
     }
 
-    if (viewMode === ViewMode.CALL_TREE) return <CallTreeView profile={activeProfileState.profile} />
+    if (viewMode === ViewMode.CALL_TREE) return <CallTreeView />
     if (!glCanvas) return null
 
     switch (viewMode) {
@@ -495,7 +497,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
       >
         {this.props.viewMode !== ViewMode.CALL_TREE && <GLCanvas setGLCanvas={this.props.setGLCanvas} canvasContext={this.props.canvasContext} theme={this.props.theme} />}
         <Toolbar browseForFile={this.browseForFile} toggleDiff={this.toggleDiff} {...(this.props as ApplicationProps)} />
-        <div className={css(style.contentContainer)}>{this.renderContent()}</div>
+        <div className={css(style.contentContainer)} key={this.props.profileGroup?.nativeFrameMode}>{this.renderContent()}</div>
         {dragActive && <div className={css(style.dragTarget)} />}
       </div>
     )

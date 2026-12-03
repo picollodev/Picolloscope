@@ -2,7 +2,7 @@ import { readObjectsFromFile, readObjectsFromUrl } from './reader'
 import { InputFormat } from '../input-format-spec'
 import {Profile, ProfileGroup} from '../profile'
 import {preserveFrameColorAssignments} from '../frame-colors'
-import {matchProfileFrames} from '../profile/frame-matching'
+import {attachBaseProfile} from '../profile/frame-matching'
 
 export interface ImportOptions {
   trimUnknownLeafs?: boolean
@@ -28,7 +28,7 @@ export async function importProfilesFromUrl(
   if (!baseProfileURL || profileGroup == null) return profileGroup
 
   const baseProfileGroup = await importProfilesFromUrl(baseProfileURL, undefined, options)
-  if (baseProfileGroup == null || baseProfileGroup.profiles.length === 0) {
+  if (baseProfileGroup == null) {
     throw new Error(`Base profile URL did not contain any profiles: ${baseProfileURL}`)
   }
 
@@ -36,17 +36,45 @@ export async function importProfilesFromUrl(
   return profileGroup
 }
 
-export function attachBaseProfileGroup(profileGroup: ProfileGroup, baseProfileGroup: ProfileGroup): void {
+export function attachBaseProfileGroup(profileGroup: ProfileGroup, baseProfileGroup: ProfileGroup): boolean {
+  const pairs = getMatchingProfiles(profileGroup.profiles, baseProfileGroup.profiles)
+  if (pairs.size === 0) {
+    // TODO Report that the baseline has no matching threads.
+    return false
+  }
+
+  for (const [profile, baseProfile] of pairs) {
+    if (profile.getWeightUnit() !== baseProfile.getWeightUnit()) {
+      throw new Error(
+        `Cannot compare profile "${profile.name}" with base profile using different weight unit: ` +
+        `${profile.getWeightUnit()} !== ${baseProfile.getWeightUnit()}`,
+      )
+    }
+  }
+
+  const matched = new Set(pairs.values())
+  const selected = baseProfileGroup.profiles[baseProfileGroup.indexToView]
+  const retained = baseProfileGroup.profiles.filter(profile => matched.has(profile))
+  baseProfileGroup.profiles.splice(0, baseProfileGroup.profiles.length, ...retained)
+  baseProfileGroup.indexToView = Math.max(0, retained.indexOf(selected))
+
   preserveFrameColorAssignments(profileGroup.metadata)
   preserveFrameColorAssignments(baseProfileGroup.metadata)
-  for (const [profile, baseProfile] of getMatchingProfiles(profileGroup.profiles, baseProfileGroup.profiles)) {
-    attachBaseProfile(profile, baseProfile)
+  for (let index = 0; index < profileGroup.profiles.length; index++) {
+    const profile = profileGroup.profiles[index]
+    const baseProfile = pairs.get(profile)
+    if (!baseProfile) continue
+    // Publish a new profile identity for caches that predate the comparison.
+    const current = profile.shallowClone()
+    attachBaseProfile(current, baseProfile)
+    profileGroup.profiles[index] = current
   }
   profileGroup.baseProfileGroup = baseProfileGroup
   baseProfileGroup.baseProfileGroup = profileGroup
+  return true
 }
 
-function getMatchingProfiles(profiles: readonly Profile[], baseProfiles: readonly Profile[]): [Profile, Profile][] {
+function getMatchingProfiles(profiles: readonly Profile[], baseProfiles: readonly Profile[]): Map<Profile, Profile> {
   const uniqueProfiles = (profiles: readonly Profile[]) => {
     const byName = new Map<string, Profile | null>()
     for (const profile of profiles) {
@@ -55,32 +83,12 @@ function getMatchingProfiles(profiles: readonly Profile[], baseProfiles: readonl
     return byName
   }
   const baseProfilesByName = uniqueProfiles(baseProfiles)
-  const pairs: [Profile, Profile][] = []
+  const pairs = new Map<Profile, Profile>()
   for (const [name, profile] of uniqueProfiles(profiles)) {
     const baseProfile = baseProfilesByName.get(name)
-    if (profile && baseProfile) pairs.push([profile, baseProfile])
+    if (profile && baseProfile) pairs.set(profile, baseProfile)
   }
   return pairs
-}
-
-function attachBaseProfile(profile: Profile, baseProfile: Profile): void {
-  if (profile.getWeightUnit() !== baseProfile.getWeightUnit()) {
-    throw new Error(
-      `Cannot compare profile "${profile.name}" with base profile using different weight unit: ` +
-        `${profile.getWeightUnit()} !== ${baseProfile.getWeightUnit()}`,
-    )
-  }
-
-  // Matching annotations and links are computed once; original weights,
-  // metadata, samples, and trees remain unchanged.
-  const matches = matchProfileFrames(profile, baseProfile)
-  profile.frameMatches = baseProfile.frameMatches = matches
-  profile.baseProfile = baseProfile
-  baseProfile.baseProfile = profile
-  profile.matchingDirection = 1
-  baseProfile.matchingDirection = -1
-  profile.setBaseTotalNonIdleWeight(baseProfile.getTotalNonIdleWeight())
-  baseProfile.setBaseTotalNonIdleWeight(profile.getTotalNonIdleWeight())
 }
 
 async function importProfilesFromChunks(

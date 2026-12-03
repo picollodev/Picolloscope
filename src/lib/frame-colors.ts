@@ -8,8 +8,8 @@ import {matchesPrefix, triangle} from './utils'
 ## Frame colors
 
 Frames use color families by managed namespace root or native module. `System` uses
-purple; kernel/syscall frames, libc and Windows system equivalents use black/charcoal;
-unknown symbols use gray. Both themes use the same families, with theme-specific
+purple; kernel/syscall frames and system libraries such as libc use black/charcoal;
+other native modules and unknown symbols use gray. Both themes use theme-specific
 shades. Dark-theme flamechart labels are always white.
 
 Reserve a family with repeatable URL parameters, for example `colorFamily=Abc=gold`.
@@ -30,7 +30,7 @@ remain gray. Colors are shared across threads and views of the same profile grou
 const SYSTEM_MODULES = new Set([
   'kernel', '[kernel]', '[kernel.kallsyms]', 'vmlinux', 'vmlinuz', '[vdso]', '[vsyscall]', 'linux-vdso',
   'libc', 'libpthread', 'librt', 'libdl', 'libm',
-  'ntoskrnl', 'ntkrnlmp', 'hal', 'kernel32', 'kernelbase', 'ntdll', 'win32k', 'win32kbase', 'win32kfull',
+  'ntoskrnl', 'ntkrnlmp', 'hal', 'kernel32', 'kernelbase', 'ntdll', 'user32', 'win32k', 'win32kbase', 'win32kfull',
   'ucrtbase', 'msvcrt',
 ])
 
@@ -55,9 +55,9 @@ function identity(frame: InputFormat.FrameInfo, types: string[] | null | undefin
     const prefix = frame.name.slice(frame.name.lastIndexOf('!') + 1)
     return {prefix, key: `managed:${prefix.split('.')[0]}`, known: matchesPrefix(prefix, 'System') ? 'purple' as ColorFamily : undefined}
   }
-  const kernel = type === 'kernel' || type === 'syscall' || SYSTEM_MODULES.has(module) || /^libc(?:[-.]|$)/.test(module) ||
+  const system = type === 'kernel' || type === 'syscall' || SYSTEM_MODULES.has(module) || /^libc(?:[-.]|$)/.test(module) ||
     /^(?:__x64_sys_|__arm64_sys_|__ia32_sys_|__do_sys_|__se_sys_|sys_|SyS_|entry_SYSCALL|do_syscall_|\[syscall\])/.test(frame.name)
-  return {prefix: module, key: `native:${module || frame.name}`, known: kernel ? 'black' as ColorFamily : undefined}
+  return {prefix: module, key: `native:${module || frame.name}`, known: (system ? 'black' : 'gray') as ColorFamily}
 }
 
 const originalFrameCounts = new WeakMap<InputFormat.Metadata, number>()
@@ -72,7 +72,7 @@ export function getFrameColorBuckets(metadata: InputFormat.Metadata, rules: read
   const available = COLOR_FAMILIES.filter(family => !reserved.has(family))
   const frames = metadata.frames.map((frame, index) => {
     const id = identity(frame, metadata.frameTypes)
-    const family = id.known === 'gray' ? 'gray' : rules.find(rule => matchesPrefix(id.prefix, rule.namespacePrefix))?.family ?? id.known
+    const family = id.key === '' ? 'gray' : rules.find(rule => matchesPrefix(id.prefix, rule.namespacePrefix))?.family ?? id.known
     return {frame, index, id, family}
   })
   const originalKeys = [...new Set(frames.filter(entry => entry.index < originalCount && !entry.family).map(entry => entry.id.key))].sort()

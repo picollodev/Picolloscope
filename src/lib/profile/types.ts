@@ -3,6 +3,8 @@ import {formatMethodMetadata, getFrameFullName, MetadataFormatting} from '../met
 import { createValueFormatter } from "../value-formatters";
 import { Profile } from "./profile";
 
+const unknownName = /unknown/i
+
 function normalizeProfileName(name: string, tid: string): string {
   const trimmedName = name.trimEnd()
   if (!trimmedName.endsWith(')')) return name
@@ -102,6 +104,13 @@ export enum ProfileKind {
   InvertedSubprofile = 2,
 }
 
+export enum NativeFrameMode {
+  Method,
+  Hidden,
+  Collapsed,
+  Module,
+}
+
 export enum FrameVisibility {
   Visible = 0,
   Zero = 1,
@@ -129,7 +138,7 @@ export class ProfileFrame extends HasWeights {
     readonly key: number,
     info: InputFormat.FrameInfo,
     readonly ignoreSelfWeight = false,
-    private readonly isNative = false,
+    private readonly frameType?: string,
   ) {
     super();
     this.frameInfo = info;
@@ -142,7 +151,11 @@ export class ProfileFrame extends HasWeights {
   getDisplayName(formatting: MetadataFormatting): string {
     const {methodMetadata, name, file} = this.frameInfo
     if (methodMetadata != null) return formatMethodMetadata(methodMetadata, formatting)
-    if (!this.isNative || !file || formatting === MetadataFormatting.MINIMAL) return name
+    if (!file) return name
+    if (formatting === MetadataFormatting.MINIMAL) {
+      return this.isNative && unknownName.test(name) && !unknownName.test(file) ? file : name
+    }
+    if (this.frameType !== 'native') return name
 
     const moduleName = formatting === MetadataFormatting.FULL
       ? file
@@ -166,6 +179,23 @@ export class ProfileFrame extends HasWeights {
     return this.groupedNodes.length > 0
       ? this.groupedNodes.every(node => node.hidden)
       : this.visibility === FrameVisibility.Zero
+  }
+
+  get moduleKind(): 'managed' | 'native' | 'kernel' | undefined {
+    const {file, name, methodMetadata} = this.frameInfo
+    if (this.isKernel) return 'kernel'
+    if (this.frameType === 'managed' || methodMetadata) return 'managed'
+    if (this.isNative || (!this.frameType && file && file === name)) {
+      return 'native'
+    }
+  }
+
+  get isKernel(): boolean {
+    return this.frameType === 'kernel' || this.file === '[kernel]' || this.name === 'kernel'
+  }
+
+  get isNative(): boolean {
+    return this.frameType === 'native' || this.isKernel || this.name === 'unknown_native'
   }
 }
 

@@ -100,3 +100,14 @@ export function matchProfileFrames(current: Profile, base: Profile): Map<string,
   return methods
 }
 
+export function attachBaseProfile(profile: Profile, baseProfile: Profile): void {
+  const matches = matchProfileFrames(profile, baseProfile)
+  profile.frameMatches = baseProfile.frameMatches = matches
+  profile.baseProfile = baseProfile
+  baseProfile.baseProfile = profile
+  profile.matchingDirection = 1
+  baseProfile.matchingDirection = -1
+  profile.setBaseTotalNonIdleWeight(baseProfile.getTotalNonIdleWeight())
+  baseProfile.setBaseTotalNonIdleWeight(profile.getTotalNonIdleWeight())
+}
+
