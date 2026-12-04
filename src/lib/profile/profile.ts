@@ -56,8 +56,13 @@ export class Profile {
     if (existing) return existing
     const info = this.metadata.frames[frameIdx]
     const namespace = info.methodMetadata?.declaringType.namespace
-    const ignoreSelfWeight =
-      !!namespace && (this.ignoredNamespacePrefixes?.some(prefix => matchesPrefix(namespace, prefix)) ?? false)
+    const ignoreSelfWeight = this.ignoredNamespacePrefixes?.some(prefix => {
+      const lowerPrefix = prefix.toLowerCase()
+      if (lowerPrefix.endsWith('.so') || lowerPrefix.endsWith('.dll')) {
+        return info.file?.toLowerCase() === lowerPrefix
+      }
+      return !!namespace && matchesPrefix(namespace, prefix)
+    }) ?? false
     const frameType = info.type == null ? undefined : this.metadata.frameTypes?.[info.type]
     const newFrame = new ProfileFrame(frameIdx, info, ignoreSelfWeight, frameType)
     map.set(frameIdx, newFrame)
