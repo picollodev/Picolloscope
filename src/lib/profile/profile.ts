@@ -200,7 +200,12 @@ export class Profile {
     this.framesMap.forEach(fn)
   }
 
-  appendInputChunk(chunk: InputFormat.Profile, trimUnknownLeafs = false, trimUnknownRoots = false) {
+  appendInputChunk(
+    chunk: InputFormat.Profile,
+    trimUnknownLeafs = false,
+    trimUnknownRoots = false,
+    ignoredSubtreeFrames: Uint8Array | null = null,
+  ) {
     this.methodFrames = undefined
 
     if (this.tid != chunk.tid)
@@ -214,7 +219,7 @@ export class Profile {
 
     switch (chunk.type) {
       case InputFormat.ProfileType.SAMPLED:
-        this.appendSampledProfile(chunk, trimUnknownLeafs, trimUnknownRoots)
+        this.appendSampledProfile(chunk, trimUnknownLeafs, trimUnknownRoots, ignoredSubtreeFrames)
         break;
       case InputFormat.ProfileType.EVENTED:
         this.appendEventedProfile(chunk)
@@ -302,6 +307,7 @@ export class Profile {
     sampledInputProfile: InputFormat.SampledProfile,
     trimUnknownLeafs: boolean,
     trimUnknownRoots: boolean,
+    ignoredSubtreeFrames: Uint8Array | null,
   ) {
     let { samples, flatSamples, weights, startValue, endValue } = sampledInputProfile
 
@@ -355,6 +361,8 @@ export class Profile {
         const start = trimmedStart(stack, 0, stack.length)
         const endExclusive = trimmedEnd(stack, 0, stack.length)
 
+        if (ignoredSubtreeFrames && this.hasIgnoredSubtreeFrame(stack, start, endExclusive, ignoredSubtreeFrames)) continue
+
         if (enableSampledTimeline)
           this.insertOrderedSample(stack, start, endExclusive, weight);
 
@@ -375,12 +383,14 @@ export class Profile {
 
         const trimmedStartIndex = trimmedStart(stacks, start, endExclusive)
         const trimmedEndExclusive = trimmedEnd(stacks, start, endExclusive)
+        start = endExclusive
+
+        if (ignoredSubtreeFrames && this.hasIgnoredSubtreeFrame(stacks, trimmedStartIndex, trimmedEndExclusive, ignoredSubtreeFrames)) continue
 
         if (enableSampledTimeline)
           this.insertOrderedSample(stacks, trimmedStartIndex, trimmedEndExclusive, weight);
 
         this.insertGroupedSample(stacks, trimmedStartIndex, trimmedEndExclusive, weight);
-        start = endExclusive
       }
     }
 
@@ -823,5 +833,17 @@ export class Profile {
       profile.sortGroupedCallTree()
       return profile
     }
+  }
+
+  private hasIgnoredSubtreeFrame(
+    stack: InputFormat.SampledStack,
+    start: number,
+    endExclusive: number,
+    ignoredSubtreeFrames: Uint8Array,
+  ): boolean {
+    for (let i = start; i < endExclusive; i++) {
+      if (ignoredSubtreeFrames[stack[i]]) return true
+    }
+    return false
   }
 }

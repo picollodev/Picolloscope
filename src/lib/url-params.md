@@ -1,6 +1,6 @@
 # Picolloscope URL parameters
 
-Append parameters to the viewer URL as `?key=value&key=value`. Names and enum values are case-sensitive. Encode each value with `URLSearchParams` (especially nested URLs, `&`, `#`, and `%s`). Parameters are read from the query string, not the fragment. Unknown parameters are ignored. Repeated scalar parameters use the first value. `ignoreNamespace`, `sourceLink`, and `colorFamily` accept multiple rules.
+Append parameters to the viewer URL as `?key=value&key=value`. Names and enum values are case-sensitive. Encode each value with `URLSearchParams` (especially nested URLs, `&`, `#`, and `%s`). Parameters are read from the query string, not the fragment. Unknown parameters are ignored. Repeated scalar parameters use the first value. `ignoreNamespace`, `ignoreSubtree`, `sourceLink`, and `colorFamily` accept multiple rules.
 
 ## Parameters
 
@@ -16,6 +16,7 @@ Append parameters to the viewer URL as `?key=value&key=value`. Names and enum va
 | `trimUnknownRoots` | Presence flag. For sampled stacks beginning with an unknown frame, removes the prefix before the first managed frame. Requires unknown/managed frame-type metadata; leaves stacks without a managed frame unchanged. |
 | `trimUnknownLeafs` | Presence flag. For sampled stacks ending with an unknown frame, removes the suffix after the last managed frame. Same metadata requirements as root trimming. Spelling is `Leafs`. |
 | `ignoreNamespace` | Repeatable namespace prefix. A sampled stack whose leaf matches after trimming contributes zero weight to the grouped call tree. Applies to both URL-loaded comparison inputs. |
+| `ignoreSubtree` | Repeatable case-sensitive managed method name such as `Bench.Timing.OnStart`, without a parameter list. Drops the entire sample when the method appears anywhere on the trimmed stack. Applies to both comparison inputs. |
 | `sourceLink` | Repeatable `prefix=URL-template` rule. Template must contain `%s`, replaced with the URL-encoded method search name from structured method metadata. Without that metadata no source link is generated. Built-in fallback: `System=https://source.dot.net/#q=%s`. |
 | `colorFamily` | Repeatable `prefix=family` rule reserving a color family. Families: `gray`, `black`, `purple`, `gold`, `blue`, `teal`, `green`, `orange`, `red`, `pink`, `brown`, `cyan`. |
 | `localProfilePath` | Parsed but currently unused; does not load a local file. |

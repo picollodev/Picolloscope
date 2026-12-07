@@ -3,11 +3,13 @@ import { InputFormat } from '../input-format-spec'
 import {Profile, ProfileGroup} from '../profile'
 import {preserveFrameColorAssignments} from '../frame-colors'
 import {attachBaseProfile} from '../profile/frame-matching'
+import {formatTypeMetadata, MetadataFormatting} from '../metadata-formatting'
 
 export interface ImportOptions {
   trimUnknownLeafs?: boolean
   trimUnknownRoots?: boolean
   ignoredNamespacePrefixes?: readonly string[]
+  ignoredSubtreeMethods?: readonly string[]
 }
 
 export async function importProfilesFromFile(file: File, options: ImportOptions = {}): Promise<ProfileGroup | null> {
@@ -97,6 +99,8 @@ async function importProfilesFromChunks(
   options: ImportOptions = {},
 ): Promise<ProfileGroup | null> {
   let profileGroup: ProfileGroup | null = null;
+  const {ignoredSubtreeMethods} = options
+  let ignoredSubtreeFrames: Uint8Array | null = null
 
   for await (const chunk of chunks) {
 
@@ -107,11 +111,26 @@ async function importProfilesFromChunks(
     }
 
     profileGroup.indexToView = chunk.activeProfileIndex ?? profileGroup.indexToView;
+    const previousFrames = profileGroup.metadata.frames
     profileGroup.updateMetadata(chunk.metadata);
+    const frames = profileGroup.metadata.frames
+    if (ignoredSubtreeMethods && (frames !== previousFrames || frames.length !== ignoredSubtreeFrames?.length)) {
+      const previousFlags = frames === previousFrames ? ignoredSubtreeFrames : null
+      ignoredSubtreeFrames = new Uint8Array(frames.length)
+      if (previousFlags) ignoredSubtreeFrames.set(previousFlags)
+
+      for (let i = previousFlags?.length ?? 0; i < frames.length; i++) {
+        const method = frames[i].methodMetadata
+        if (method) {
+          const name = `${formatTypeMetadata(method.declaringType, MetadataFormatting.FULL)}.${method.name}`
+          if (ignoredSubtreeMethods.includes(name)) ignoredSubtreeFrames[i] = 1
+        }
+      }
+    }
 
     for (const inputProfile of chunk.profiles) {
       var profile = profileGroup.getOrCreateProfile(inputProfile);
-      profile.appendInputChunk(inputProfile, options.trimUnknownLeafs, options.trimUnknownRoots)
+      profile.appendInputChunk(inputProfile, options.trimUnknownLeafs, options.trimUnknownRoots, ignoredSubtreeFrames)
     }
     // TODO Report progress
   }

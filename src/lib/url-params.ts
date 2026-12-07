@@ -24,6 +24,7 @@ export interface URLParams {
   trimUnknownLeafs?: boolean
   trimUnknownRoots?: boolean
   ignoredNamespacePrefixes?: string[]
+  ignoredSubtreeMethods?: string[]
   theme?: URLTheme
   sourceLinks?: SourceLinkRule[]
   colorFamilies?: ColorFamilyRule[]
@@ -108,6 +109,11 @@ function getParamsFromSearchParams(searchParams: URLSearchParams): URLParams {
 
     const ignoredNamespacePrefixes = searchParams.getAll('ignoreNamespace').map(value => value.trim()).filter(Boolean)
     if (ignoredNamespacePrefixes.length) result.ignoredNamespacePrefixes = ignoredNamespacePrefixes
+
+    const ignoredSubtreeMethods = searchParams.getAll('ignoreSubtree')
+    if (ignoredSubtreeMethods.length) {
+      result.ignoredSubtreeMethods = ignoredSubtreeMethods.map(value => value.trim()).filter(Boolean)
+    }
 
     const theme = searchParams.get('theme')
     if (theme !== null) {
