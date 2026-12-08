@@ -1,6 +1,6 @@
 import { ApplicationProps } from './application'
 import { h, JSX, Fragment } from 'preact'
-import { useCallback, useState, useEffect, useRef } from 'preact/hooks'
+import { useCallback, useState, useEffect, useMemo, useRef } from 'preact/hooks'
 import { StyleSheet, css } from 'aphrodite'
 import { Sizes, FontFamily, FontSize, Duration, ZIndex } from './style'
 import { ProfileSelect } from './profile-select'
@@ -122,34 +122,14 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
   const source = props.profileGroup?.source
   const showComparison = diffView && !!source?.baseProfileGroup
   const inverted = !!props.profileGroup?.comparisonInverted
-  const profiles = profileGroup?.source.profiles
-  const [profileSelectShown, setProfileSelectShown] = useState(false)
-
-  const openProfileSelect = useCallback(() => {
-    setProfileSelectShown(true)
-  }, [setProfileSelectShown])
-
-  const closeProfileSelect = useCallback(() => {
-    setProfileSelectShown(false)
-  }, [setProfileSelectShown])
-
-  useEffect(() => {
-    const onWindowKeyPress = (ev: KeyboardEvent) => {
-      if (ev.key === 'p') {
-        ev.preventDefault()
-        setProfileSelectShown(true)
-      }
-    }
-    window.addEventListener('keypress', onWindowKeyPress)
-    return () => {
-      window.removeEventListener('keypress', onWindowKeyPress)
-    }
-  }, [setProfileSelectShown])
-
-  if (activeProfileState && profileGroup && profiles) {
-    const profile = activeProfileState.profile
-    const profileName = profile.displayName
-    const title = props.urlParams.title || (profileGroup.name === profile.name ? profileName : `${profileGroup.name} | ${profileName}`)
+  const threads = profileGroup?.source.profiles
+  const profiles = useMemo(() => showComparison ? threads?.filter(thread => thread.baseProfile) : threads, [threads, showComparison])
+  if (profileGroup && profiles?.length) {
+    const profile = activeProfileState?.profile
+    const selection = profileGroup.threadSelection
+    const count = selection.ids.size
+    const label = count === 1 ? profile?.displayName : count === profiles.length ? 'All Threads' : `${count} threads`
+    const title = props.urlParams.title || profileGroup.name
     const base = source?.baseProfileGroup
     const explicitTitles = showComparison && !!props.urlParams.title && !!props.urlParams.baseTitle && props.urlParams.title !== props.urlParams.baseTitle
     const useSubtitles = source?.subtitle && base?.subtitle && source.subtitle !== base.subtitle
@@ -158,27 +138,26 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
     const useFileNames = currentFileName && baseFileName && currentFileName !== baseFileName
     const currentSubtitle = explicitTitles ? props.urlParams.title : useSubtitles ? source.subtitle : useFileNames ? currentFileName : 'current'
     const baseSubtitle = explicitTitles ? props.urlParams.baseTitle : useSubtitles ? base.subtitle : useFileNames ? baseFileName : 'base'
-    const totalNonIdleWeight = profile.formatValue(profile.getTotalNonIdleWeight())
+    const showThreadSelector = (source?.profiles.length ?? 0) > 1 || profiles.length > 1 || count === 0
     const profileSummary = (
       <Fragment>
-        {!explicitTitles && <Fragment>{title}{' '}</Fragment>}
-        {showTime && <span className={css(style.toolbarProfileWeight)}>{totalNonIdleWeight}</span>}
+        {!explicitTitles && title !== profile?.name && <Fragment>{title} | </Fragment>}
+        {label}
+        {showTime && profile && <span className={css(style.toolbarProfileWeight)}> {profile.formatValue(profile.getTotalNonIdleWeight())}</span>}
+        {count > 1 && !profile && <span className={css(style.toolbarProfileWeight)}> (different weight units)</span>}
       </Fragment>
     )
-    const content =
-      profileGroup.profiles.length === 1 ? (
-        profileSummary
-      ) : (
-        <span onMouseOver={openProfileSelect}>
-          {profileSummary}{' '}
-          <span className={css(style.toolbarProfileIndex)}>
-            ({activeProfileState.index + 1}/{profileGroup.profiles.length})
-          </span>
+    const renderSummary = (open?: (event: MouseEvent) => void) => {
+      const content = open ? (
+        <span onMouseEnter={open} onClick={open}>
+          {profileSummary}
+          {count === 1 && <span className={css(style.toolbarProfileIndex)}>
+            {' '}({profiles.findIndex(thread => selection.ids.has(thread.tid)) + 1}/{profiles.length})
+          </span>}
         </span>
-      )
+      ) : profileSummary
 
-    return (
-      <div className={css(style.toolbarCenterHoverArea)} onMouseLeave={closeProfileSelect}>
+      return (
         <div className={css(style.toolbarCenterText)}>
           {!explicitTitles && content}
           {showComparison && <span>
@@ -194,19 +173,15 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
           </span>}
           {explicitTitles && <Fragment>{' '}{content}</Fragment>}
         </div>
-        {profileGroup.profiles.length > 1 && (
-          <div style={{ display: profileSelectShown ? 'block' : 'none' }}>
-            <ProfileSelect
-              setProfileIndexToView={props.setProfileIndexToView}
-              indexToView={profileGroup.indexToView}
-              profiles={profiles}
-              closeProfileSelect={closeProfileSelect}
-              visible={profileSelectShown}
-            />
-          </div>
-        )}
-      </div>
-    )
+      )
+    }
+
+    return showThreadSelector ? (
+      <ProfileSelect className={css(style.toolbarCenterHoverArea)}
+        setSelectedThreadIds={profileGroupAtom.setSelectedThreadIds} selectedThreadIds={selection.ids} profiles={profiles}>
+        {renderSummary}
+      </ProfileSelect>
+    ) : renderSummary()
   }
   return (
     <div className={css(style.toolbarCenterText)}>Picolloscope</div>

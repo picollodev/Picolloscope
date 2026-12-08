@@ -109,7 +109,6 @@ export type ApplicationProps = {
   setViewMode: (viewMode: ViewMode) => void
   setFlattenRecursion: (flattenRecursion: boolean) => void
   setMetadataFormatting: (formatting: MetadataFormatting) => void
-  setProfileIndexToView: (profileIndex: number) => void
   activeProfileState: ActiveProfileState | null
   canvasContext: CanvasContext | null
   theme: Theme
@@ -256,15 +255,9 @@ export class Application extends StatelessComponent<ApplicationProps> {
           : this.props.metadataFormatting + 1
       this.props.setMetadataFormatting(nextFormatting)
     } else if (ev.key === '.' || ev.key === '>') {
-      const { activeProfileState } = this.props
-      if (activeProfileState) {
-        this.props.setProfileIndexToView(activeProfileState.index + 1)
-      }
+      if (!ev.ctrlKey) profileGroupAtom.stepThread(1)
     } else if (ev.key === ',' || ev.key === '<') {
-      const { activeProfileState } = this.props
-      if (activeProfileState) {
-        this.props.setProfileIndexToView(activeProfileState.index - 1)
-      }
+      if (!ev.ctrlKey) profileGroupAtom.stepThread(-1)
     }
   }
 
@@ -281,7 +274,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
     const group = this.props.profileGroup?.source
     if (!group) return
     if (group.baseProfileGroup) {
-      diffViewAtom.set(!diffViewAtom.get())
+      profileGroupAtom.toggleDiff()
       return
     }
     if (this.isEmbedded()) return
@@ -462,6 +455,7 @@ export class Application extends StatelessComponent<ApplicationProps> {
     }
 
     if (!activeProfileState) {
+      if (this.props.profileGroup) return null
       if (this.isEmbedded()) {
         return this.renderError()
       }

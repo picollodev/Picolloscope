@@ -1,6 +1,6 @@
 import {Profile} from '../lib/profile'
 import {h, JSX, ComponentChild, Ref} from 'preact'
-import {useCallback, useState, useMemo, useEffect, useRef} from 'preact/hooks'
+import {useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef} from 'preact/hooks'
 import {StyleSheet, css} from 'aphrodite'
 import {ZIndex, Sizes, FontSize} from './style'
 import {fuzzyMatchStrings} from '../lib/fuzzy-find'
@@ -26,7 +26,8 @@ interface SortMethod {
 }
 
 interface ProfileSelectRowProps {
-  setProfileIndexToView: (profileIndex: number) => void
+  selectThread: (tid: string, ctrlKey: boolean) => void
+  showCheckboxes: boolean
   setHoveredProfileIndex: (profileIndex: number) => void
   profile: Profile
   matchedRanges: [number, number][]
@@ -35,7 +36,6 @@ interface ProfileSelectRowProps {
   indexInProfileGroup: number
   indexInFilteredListView: number
   nodeRef?: Ref<HTMLTableRowElement>
-  closeProfileSelect: () => void
 }
 
 function highlightRanges(text: string, ranges: [number, number][], highlightedClassName: string): JSX.Element {
@@ -66,14 +66,14 @@ function SortIcon({activeDirection}: {activeDirection: SortDirection | null}) {
   )
 }
 
-export function ProfileSelectRow({
-  setProfileIndexToView,
+function ProfileSelectRow({
+  selectThread,
+  showCheckboxes,
   setHoveredProfileIndex,
   profile,
   selected,
   hovered,
   nodeRef,
-  closeProfileSelect,
   indexInProfileGroup,
   matchedRanges,
   indexInFilteredListView,
@@ -81,13 +81,8 @@ export function ProfileSelectRow({
   const style = getStyle(useTheme())
   const showTime = useAtom(showTimeAtom)
 
-  const onMouseUp = useCallback(() => {
-    closeProfileSelect()
-    setProfileIndexToView(indexInProfileGroup)
-  }, [closeProfileSelect, setProfileIndexToView, indexInProfileGroup])
-
   const onMouseEnter = useCallback(
-    (ev: Event) => {
+    () => {
       setHoveredProfileIndex(indexInProfileGroup)
     },
     [setHoveredProfileIndex, indexInProfileGroup],
@@ -105,17 +100,20 @@ export function ProfileSelectRow({
   return (
     <tr
       ref={nodeRef}
-      onMouseUp={onMouseUp}
+      onClick={event => selectThread(profile.tid, event.ctrlKey)}
       onMouseEnter={onMouseEnter}
       title={name}
       className={css(
         style.profileRow,
         indexInFilteredListView % 2 === 0 && style.profileRowEven,
-        selected && style.profileRowSelected,
         hovered && style.profileRowHovered,
       )}
     >
-      <td className={css(style.indexCell)}>{indexInProfileGroup + 1}</td>
+      <td className={css(style.indexCell)}>
+        <input type={showCheckboxes ? 'checkbox' : 'radio'} className={css(style.threadIndicator)}
+          aria-hidden='true' tabIndex={-1} checked={selected} readOnly />
+        {indexInProfileGroup + 1}
+      </td>
       <td className={css(style.nameCell)}>{highlighted}</td>
       {showTime && <td className={css(style.weightCell)}>{profile.formatValue(weight)}</td>}
     </tr>
@@ -123,12 +121,15 @@ export function ProfileSelectRow({
 }
 
 interface ProfileSelectProps {
-  setProfileIndexToView: (profileIndex: number) => void
-  indexToView: number
+  className: string
+  setSelectedThreadIds: (ids: ReadonlySet<string>) => void
+  selectedThreadIds: ReadonlySet<string>
   profiles: Profile[]
-  closeProfileSelect: () => void
-  visible: boolean
+  children: (open: (event: MouseEvent | KeyboardEvent) => void) => ComponentChild
 }
+
+const closeDelayMs = 500
+const fadeDurationMs = 1000
 
 function stopPropagation(ev: Event) {
   ev.stopPropagation()
@@ -179,8 +180,74 @@ function getSortedFilteredProfiles(profiles: Profile[], filterText: string, sort
   return filtered
 }
 
-export function ProfileSelect({profiles, closeProfileSelect, indexToView, visible, setProfileIndexToView}: ProfileSelectProps) {
+export function ProfileSelect({className, profiles, selectedThreadIds, setSelectedThreadIds, children}: ProfileSelectProps) {
   const style = getStyle(useTheme())
+  const [visible, setVisible] = useState(false)
+  const [ctrlHeld, setCtrlHeld] = useState(false)
+  const [fading, setFading] = useState(false)
+  const closeTimer = useRef<number | undefined>(undefined)
+  const showCheckboxes = ctrlHeld || selectedThreadIds.size > 1
+  const allSelected = selectedThreadIds.size === profiles.length
+
+  const clearCloseTimer = useCallback(() => {
+    window.clearTimeout(closeTimer.current)
+    closeTimer.current = undefined
+  }, [])
+  useEffect(() => clearCloseTimer, [clearCloseTimer])
+
+  const cancelClose = useCallback(() => {
+    clearCloseTimer()
+    setFading(false)
+  }, [clearCloseTimer])
+
+  const close = useCallback(() => {
+    cancelClose()
+    setVisible(false)
+  }, [cancelClose])
+
+  const open = useCallback((event: MouseEvent | KeyboardEvent) => {
+    cancelClose()
+    setCtrlHeld(event.ctrlKey)
+    setVisible(true)
+  }, [cancelClose])
+
+  const scheduleClose = () => {
+    if (!visible || closeTimer.current !== undefined) return
+    setFading(true)
+    closeTimer.current = window.setTimeout(close, closeDelayMs + fadeDurationMs)
+  }
+
+  useEffect(() => {
+    const onKeyPress = (event: KeyboardEvent) => {
+      if (event.key === 'p') {
+        event.preventDefault()
+        open(event)
+      }
+    }
+    window.addEventListener('keypress', onKeyPress)
+    return () => window.removeEventListener('keypress', onKeyPress)
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (!visible) return
+    // Capture keys before the filter input stops propagation.
+    const updateCtrl = (event: KeyboardEvent) => setCtrlHeld(event.ctrlKey)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+        return
+      }
+      updateCtrl(event)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', updateCtrl, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', updateCtrl, true)
+    }
+  }, [close, visible])
 
   const [filterText, setFilterText] = useState('')
   const [sortMethod, setSortMethod] = useState<SortMethod>({
@@ -232,6 +299,17 @@ export function ProfileSelect({profiles, closeProfileSelect, indexToView, visibl
   const filteredProfiles = useMemo(() => {
     return getSortedFilteredProfiles(profiles, filterText, sortMethod)
   }, [profiles, filterText, sortMethod])
+  const firstSelectedThread = filteredProfiles.find(({profile}) => selectedThreadIds.has(profile.tid))
+
+  const selectThread = useCallback((tid: string, ctrlKey: boolean) => {
+    if (!ctrlKey && selectedThreadIds.size <= 1) {
+      setSelectedThreadIds(new Set([tid]))
+      return
+    }
+    const ids = new Set(selectedThreadIds)
+    if (!ids.delete(tid)) ids.add(tid)
+    setSelectedThreadIds(ids)
+  }, [selectedThreadIds, setSelectedThreadIds])
 
   const [hoveredProfileIndex, setHoveredProfileIndex] = useState<number | null>(0)
 
@@ -267,14 +345,8 @@ export function ProfileSelect({profiles, closeProfileSelect, indexToView, visibl
 
       switch (ev.key) {
         case 'Enter': {
-          if (hoveredProfileIndex != null) {
-            closeProfileSelect()
-            setProfileIndexToView(hoveredProfileIndex)
-          }
-          break
-        }
-        case 'Escape': {
-          closeProfileSelect()
+          const row = filteredProfiles.find(p => p.indexInProfileGroup === hoveredProfileIndex)
+          if (row) selectThread(row.profile.tid, ev.ctrlKey)
           break
         }
         case 'ArrowDown': {
@@ -311,16 +383,14 @@ export function ProfileSelect({profiles, closeProfileSelect, indexToView, visibl
         setPendingForcedScroll(true)
       }
     },
-    [closeProfileSelect, setProfileIndexToView, hoveredProfileIndex, filteredProfiles],
+    [hoveredProfileIndex, filteredProfiles, selectThread],
   )
 
   const [pendingForcedScroll, setPendingForcedScroll] = useState(false)
   useEffect(() => {
     // Whenever the list of filtered profiles changes, set the first element hovered.
-    if (filteredProfiles.length > 0) {
-      setHoveredProfileIndex(filteredProfiles[0].indexInProfileGroup)
-      setPendingForcedScroll(true)
-    }
+    setHoveredProfileIndex(filteredProfiles[0]?.indexInProfileGroup ?? null)
+    setPendingForcedScroll(filteredProfiles.length > 0)
   }, [setHoveredProfileIndex, filteredProfiles])
 
   const hoveredNodeRef = useCallback(
@@ -355,8 +425,8 @@ export function ProfileSelect({profiles, closeProfileSelect, indexToView, visibl
   // its scroll offset state between times when it's hidden & shown, and also to
   // scroll the selected node into view once it becomes shown again after the
   // selected profile has changed.
-  return (
-    <div className={css(style.profileSelectOuter)}>
+  const dropdown = (
+    <div className={css(style.profileSelectOuter, fading && style.fading)} style={{display: visible ? 'flex' : 'none'}}>
       <div className={css(style.caret)} />
       <div className={css(style.profileSelectBox)}>
         {/* We stop event propagation for key events on the input to prevent
@@ -373,6 +443,11 @@ export function ProfileSelect({profiles, closeProfileSelect, indexToView, visibl
             onKeyUp={stopPropagation}
             onKeyPress={stopPropagation}
           />
+          <button type='button' className={css(style.selectThreads)}
+            onClick={() => setSelectedThreadIds(new Set(allSelected ? [] : profiles.map(profile => profile.tid)))}>
+            <span className={css(style.selectThreadsLabel, allSelected && style.hiddenLabel)}>Select all</span>
+            <span className={css(style.selectThreadsLabel, !allSelected && style.hiddenLabel)}>Select none</span>
+          </button>
         </div>
         <div className={css(style.profileSelectScrolling)}>
           <table className={css(style.tableView)}>
@@ -394,7 +469,7 @@ export function ProfileSelect({profiles, closeProfileSelect, indexToView, visibl
             <tbody>
               {filteredProfiles.map(({profile, matchedRanges, indexInProfileGroup}, indexInList) => {
                 let ref: Ref<HTMLTableRowElement> | undefined = undefined
-                const selected = indexInProfileGroup === indexToView
+                const selected = firstSelectedThread?.indexInProfileGroup === indexInProfileGroup
                 const hovered = indexInProfileGroup === hoveredProfileIndex
                 if (selected && hovered) {
                   ref = selectedHoveredRef
@@ -405,17 +480,17 @@ export function ProfileSelect({profiles, closeProfileSelect, indexToView, visibl
                 }
                 return (
                   <ProfileSelectRow
-                    key={indexInList}
+                    key={profile.tid}
                     setHoveredProfileIndex={setHoveredProfileIndex}
                     indexInProfileGroup={indexInProfileGroup}
                     indexInFilteredListView={indexInList}
                     hovered={indexInProfileGroup == hoveredProfileIndex}
-                    selected={indexInProfileGroup === indexToView}
+                    selected={selectedThreadIds.has(profile.tid)}
                     profile={profile}
                     nodeRef={ref}
                     matchedRanges={matchedRanges}
-                    setProfileIndexToView={setProfileIndexToView}
-                    closeProfileSelect={closeProfileSelect}
+                    selectThread={selectThread}
+                    showCheckboxes={showCheckboxes}
                   />
                 )
               })}
@@ -432,6 +507,13 @@ export function ProfileSelect({profiles, closeProfileSelect, indexToView, visibl
       </div>
     </div>
   )
+
+  return (
+    <div className={className} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}>
+      {children(open)}
+      {dropdown}
+    </div>
+  )
 }
 
 const paddingHeight = 10
@@ -440,11 +522,12 @@ const getStyle = withTheme(theme =>
   StyleSheet.create({
     filterInputContainer: {
       display: 'flex',
-      flexDirection: 'column',
+      gap: 5,
       padding: 5,
       alignItems: 'stretch',
     },
     filterInput: {
+      flex: 1,
       color: theme.altFgPrimaryColor,
       background: theme.altBgSecondaryColor,
       borderRadius: 5,
@@ -457,6 +540,22 @@ const getStyle = withTheme(theme =>
         color: theme.altFgPrimaryColor,
         background: theme.selectionPrimaryColor,
       },
+    },
+    selectThreads: {
+      display: 'grid',
+      color: theme.altFgPrimaryColor,
+      background: theme.altBgSecondaryColor,
+      borderRadius: 5,
+      border: 'none',
+      padding: '4px 8px',
+      cursor: 'pointer',
+    },
+    selectThreadsLabel: {
+      gridArea: '1 / 1',
+      whiteSpace: 'nowrap',
+    },
+    hiddenLabel: {
+      visibility: 'hidden',
     },
     caret: {
       width: 0,
@@ -513,16 +612,9 @@ const getStyle = withTheme(theme =>
       height: Sizes.FRAME_HEIGHT - 2,
       background: theme.altBgPrimaryColor,
       cursor: 'pointer',
-      ':hover': {
-        background: theme.altBgSecondaryColor,
-      },
     },
     profileRowHovered: {
-      background: theme.altBgSecondaryColor,
-    },
-    profileRowSelected: {
       background: theme.selectionPrimaryColor,
-      color: theme.altFgPrimaryColor,
     },
     profileRowEven: {
       background: theme.altBgSecondaryColor,
@@ -534,6 +626,14 @@ const getStyle = withTheme(theme =>
       width: '20px',
       fontFamily: 'monospace',
       color: theme.altFgSecondaryColor,
+    },
+    threadIndicator: {
+      width: 13,
+      height: 13,
+      boxSizing: 'border-box',
+      margin: '0 6px 0 0',
+      verticalAlign: 'middle',
+      pointerEvents: 'none',
     },
     nameCell: {
       padding: '4px 10px',
@@ -584,8 +684,11 @@ const getStyle = withTheme(theme =>
       position: 'relative',
       zIndex: ZIndex.PROFILE_SELECT,
       alignItems: 'center',
-      display: 'flex',
       flexDirection: 'column',
+    },
+    fading: {
+      opacity: 0,
+      transition: `opacity ${fadeDurationMs}ms linear ${closeDelayMs}ms`,
     },
     profileIndex: {
       textAlign: 'right',

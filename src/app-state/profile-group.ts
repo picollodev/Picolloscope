@@ -1,5 +1,5 @@
 import {Atom} from '../lib/atom'
-import {clamp, Rect, Vec2} from '../lib/math'
+import {Rect, Vec2} from '../lib/math'
 import {CallTreeNode, NativeFrameMode, ProfileFrame, Profile, ProfileGroup} from '../lib/profile'
 import {attachBaseProfile} from '../lib/profile/frame-matching'
 import {objectsHaveShallowEquality} from '../lib/utils'
@@ -31,7 +31,16 @@ export interface ProfileState {
   chronoViewState: FlamechartViewState
   leftHeavyViewState: FlamechartViewState
   sandwichViewState: SandwichViewState
+  callTreeViewState?: CallTreeViewState
 }
+
+interface ThreadSelection {
+  ids: ReadonlySet<string>
+  threads: readonly Profile[]
+  profile: Profile | null
+}
+
+const emptyThreadSelection: ThreadSelection = {ids: new Set(), threads: [], profile: null}
 
 export type ProfileGroupState = {
   source: ProfileGroup
@@ -40,11 +49,11 @@ export type ProfileGroupState = {
   callTreeViewState?: CallTreeViewState
   nativeFrameMode: NativeFrameMode
   name: string
-
-  // The index within the list of profiles currently being viewed
-  indexToView: number
-
-  profiles: ProfileState[]
+  threadSelection: ThreadSelection
+  activeProfile: ProfileState | null
+  savedViews: WeakMap<Profile, ProfileState>
+  groupCallTreeByThreads: boolean
+  projectProfile: (profile: Profile) => Profile
 } | null
 
 export interface CallTreeViewState {
@@ -52,7 +61,6 @@ export interface CallTreeViewState {
   // Thread roots start expanded, so their entries mark collapsed roots.
   expanded: Set<CallTreeNode>
   selected: CallTreeNode | null
-  allThreads: boolean
   selectionToRestore?: {tid: string; path: number[]}
 }
 
@@ -82,7 +90,7 @@ export function getInitialCallTreeViewState(profile: Profile): CallTreeViewState
     selected = selected.children[0]
     expanded.add(selected)
   }
-  return {expanded, selected, allThreads: false}
+  return {expanded, selected}
 }
 
 function isNativeSelectionFrame(frame: ProfileFrame, originalFrameCount: number): boolean {
@@ -90,8 +98,8 @@ function isNativeSelectionFrame(frame: ProfileFrame, originalFrameCount: number)
   return frame.isNative || frame.key >= originalFrameCount
 }
 
-function saveCallTreeSelection(previous: NonNullable<ProfileGroupState>): CallTreeViewState | undefined {
-  const activeProfile = previous.profiles[previous.indexToView]?.profile
+function saveCallTreeSelection(previous: NonNullable<ProfileGroupState>, groupByThreads: boolean): CallTreeViewState | undefined {
+  const activeProfile = previous.activeProfile?.profile
   if (!activeProfile) return
   const state = previous.callTreeViewState ?? getInitialCallTreeViewState(activeProfile)
   if (state.selectionToRestore) return state
@@ -106,14 +114,15 @@ function saveCallTreeSelection(previous: NonNullable<ProfileGroupState>): CallTr
   }
   path.reverse()
 
-  const profile = state.allThreads
-    ? previous.profiles.find(({profile}) => profile.groupedCalltreeRoot === root)?.profile
-    : activeProfile
-  if (profile?.groupedCalltreeRoot !== root) return
+  const {threads} = previous.threadSelection
+  const profile = groupByThreads && threads.length > 1
+    ? threads.find(thread => previous.projectProfile(thread).groupedCalltreeRoot === root)
+    : activeProfile.groupedCalltreeRoot === root ? activeProfile : undefined
+  if (!profile) return
   return {
     expanded: new Set(),
     selected: null,
-    allThreads: state.allThreads,
+    filter: state.filter,
     selectionToRestore: {tid: profile.tid, path},
   }
 }
@@ -150,7 +159,7 @@ export function restoreCallTreeSelection(
 
   const expanded = new Set<CallTreeNode>()
   for (let node = selected.parent; node && !node.isRoot; node = node.parent) expanded.add(node)
-  return {expanded, selected, allThreads: state.allThreads}
+  return {expanded, selected, filter: state.filter}
 }
 
 function createNativeProfileGetter(group: ProfileGroup, mode: NativeFrameMode): (profile: Profile) => Profile {
@@ -160,7 +169,7 @@ function createNativeProfileGetter(group: ProfileGroup, mode: NativeFrameMode): 
   const base = group.baseProfileGroup
   const buildBase = base && Profile.createNativeFrameTransform(base.metadata, mode)
 
-  const profiles = new Map<Profile, Profile>()
+  const profiles = new WeakMap<Profile, Profile>()
   return source => {
     const existing = profiles.get(source)
     if (existing) return existing
@@ -181,22 +190,75 @@ function createNativeProfileGetter(group: ProfileGroup, mode: NativeFrameMode): 
   }
 }
 
-function createProfileGroupState(group: ProfileGroup, mode: NativeFrameMode): NonNullable<ProfileGroupState> {
-  const getProfile = createNativeProfileGetter(group, mode)
-  const createState = (source: ProfileGroup): NonNullable<ProfileGroupState> => ({
+function createProfileState(source: Profile | null, project: (source: Profile) => Profile): ProfileState | null {
+  return source && {
+    get profile() { return project(source) },
+    chronoViewState: initialFlameChartViewState,
+    leftHeavyViewState: initialFlameChartViewState,
+    sandwichViewState: {callerCallee: null},
+  }
+}
+
+function createThreadSelection(threads: readonly Profile[]): ThreadSelection {
+  const ids = new Set(threads.map(thread => thread.tid))
+  const first = threads[0]
+  let profile: Profile | null = first ?? null
+  if (threads.length > 1) {
+    profile = threads.every(thread => thread.getWeightUnit() === first.getWeightUnit()) ? Profile.mergeThreads(threads) : null
+  }
+  return {ids, threads, profile}
+}
+
+function withActiveProfile(state: NonNullable<ProfileGroupState>, threadSelection: ThreadSelection): NonNullable<ProfileGroupState> {
+  const source = threadSelection.profile
+  const activeProfile = source && (state.savedViews.get(source) ?? createProfileState(source, state.projectProfile))
+  let callTreeViewState = state.callTreeViewState
+  const previous = state.threadSelection
+  if (previous.threads.length === 1 && threadSelection.threads.length === 1 && previous.profile !== source && activeProfile) {
+    if (callTreeViewState && state.activeProfile) {
+      state.savedViews.set(previous.threads[0], {...state.activeProfile, callTreeViewState})
+    }
+    const filter = callTreeViewState?.filter
+    const saved = activeProfile.callTreeViewState
+    callTreeViewState = saved?.filter === filter ? saved : {...(saved ?? getInitialCallTreeViewState(activeProfile.profile)), filter}
+  }
+  return {...state, threadSelection, activeProfile, callTreeViewState}
+}
+
+function withThreadSelection(state: NonNullable<ProfileGroupState>, ids: ReadonlySet<string>, showDiff: boolean): NonNullable<ProfileGroupState> {
+  const compare = showDiff && state.baseState
+  const profiles = state.source.profiles
+  const threads = profiles.filter(thread => ids.has(thread.tid) && (!compare || thread.baseProfile))
+  if (compare && ids.size && !threads.length) {
+    const first = profiles.find(thread => thread.baseProfile)
+    if (first) threads.push(first)
+  }
+  const selection = createThreadSelection(threads)
+  const next = withActiveProfile(state, selection)
+  if (compare) {
+    const baseIds = new Set(threads.map(thread => thread.baseProfile!.tid))
+    const baseline = createThreadSelection(compare.source.profiles.filter(thread => baseIds.has(thread.tid)))
+    if (threads.length > 1 && selection.profile && baseline.profile) attachBaseProfile(selection.profile, baseline.profile)
+    next.baseState = withActiveProfile(compare, baseline)
+  }
+  return next
+}
+
+function createProfileGroupState(group: ProfileGroup, mode: NativeFrameMode,
+  selection = emptyThreadSelection, baseSelection = emptyThreadSelection): NonNullable<ProfileGroupState> {
+  const projectProfile = createNativeProfileGetter(group, mode)
+  const createState = (source: ProfileGroup, threadSelection: ThreadSelection): NonNullable<ProfileGroupState> => ({
     source,
     name: source.name,
     nativeFrameMode: mode,
-    indexToView: source.indexToView,
-    profiles: source.profiles.map(profile => ({
-      get profile() { return getProfile(profile) },
-      chronoViewState: initialFlameChartViewState,
-      leftHeavyViewState: initialFlameChartViewState,
-      sandwichViewState: {callerCallee: null},
-    })),
+    projectProfile,
+    threadSelection,
+    activeProfile: createProfileState(threadSelection.profile, projectProfile),
+    savedViews: new WeakMap(),
+    groupCallTreeByThreads: false,
   })
-  const state = createState(group)
-  if (group.baseProfileGroup) state.baseState = createState(group.baseProfileGroup)
+  const state = createState(group, selection)
+  if (group.baseProfileGroup) state.baseState = createState(group.baseProfileGroup, baseSelection)
   return state
 }
 
@@ -232,37 +294,62 @@ export class ProfileGroupAtom extends Atom<ProfileGroupState> {
   }
 
   getActiveProfile(): ProfileState | null {
-    const state = this.getViewState()
-    return state?.profiles[state.indexToView] || null
+    return this.getViewState()?.activeProfile ?? null
   }
 
   setProfileGroup = (group: ProfileGroup) => {
-    this.set(createProfileGroupState(group, nativeFrameModeAtom.get()))
+    const initial = group.profiles[group.indexToView]
+    const ids = this.state?.source === group ? this.state.threadSelection.ids : new Set(initial ? [initial.tid] : [])
+    this.set(withThreadSelection(createProfileGroupState(group, nativeFrameModeAtom.get()), ids, diffViewAtom.get()))
   }
 
-  setProfileIndexToView = (indexToView: number) => {
+  toggleDiff = () => {
+    const state = this.state
+    if (!state?.baseState) return
+    const showDiff = !diffViewAtom.get()
+    const baseline = state.baseState.threadSelection.profile
+    if (showDiff && !(baseline && state.threadSelection.profile?.baseProfile === baseline)) {
+      this.set(withThreadSelection(state, state.threadSelection.ids, true))
+    }
+    diffViewAtom.set(showDiff)
+  }
+
+  setSelectedThreadIds = (ids: ReadonlySet<string>) => {
+    const state = this.state
+    if (!state) return
+
+    if (diffViewAtom.get() && state.comparisonInverted && state.baseState) {
+      ids = new Set(state.source.profiles.filter(thread => thread.baseProfile && ids.has(thread.baseProfile.tid)).map(thread => thread.tid))
+    }
+    if (state.threadSelection.ids.size === ids.size && [...ids].every(id => state.threadSelection.ids.has(id))) return
+    this.set(withThreadSelection(state, ids, diffViewAtom.get()))
+  }
+
+  stepThread(offset: -1 | 1) {
     const state = this.getViewState()
-    if (state == null) return
+    if (!state) return
+    const showDiff = diffViewAtom.get()
+    const {threads} = state.threadSelection
+    if (threads.length !== 1) return
+    const profiles = state.source.profiles
+    for (let index = profiles.indexOf(threads[0]) + offset; index >= 0 && index < profiles.length; index += offset) {
+      const thread = profiles[index]
+      if (showDiff && state.source.baseProfileGroup && !thread.baseProfile) continue
+      this.setSelectedThreadIds(new Set([thread.tid]))
+      return
+    }
+  }
 
-    indexToView = clamp(indexToView, 0, state.profiles.length - 1)
-
-    this.setViewState({
-      ...state,
-      indexToView,
-    })
+  setGroupCallTreeByThreads(groupCallTreeByThreads: boolean) {
+    if (this.state) this.set({...this.state, groupCallTreeByThreads})
   }
 
   private updateActiveProfileState(fn: (profileState: ProfileState) => ProfileState) {
     const state = this.getViewState()
-    if (state == null) return
-    const {indexToView, profiles} = state
-    this.setViewState({
-      ...state,
-      profiles: profiles.map((p, i) => {
-        if (i != indexToView) return p
-        return fn(p)
-      }),
-    })
+    if (!state?.activeProfile) return
+    const activeProfile = fn(state.activeProfile)
+    state.savedViews.set(state.threadSelection.profile!, activeProfile)
+    this.setViewState({...state, activeProfile})
   }
 
   private updateActiveSandwichViewState(fn: (sandwichViewState: SandwichViewState) => SandwichViewState) {
@@ -385,15 +472,14 @@ export class ProfileGroupAtom extends Atom<ProfileGroupState> {
     const mode = previous.nativeFrameMode === NativeFrameMode.Module
       ? NativeFrameMode.Method
       : previous.nativeFrameMode + 1
-    const next = createProfileGroupState(previous.source, mode)
-    next.indexToView = previous.indexToView
+    const next = createProfileGroupState(previous.source, mode, previous.threadSelection, previous.baseState?.threadSelection)
+    next.groupCallTreeByThreads = previous.groupCallTreeByThreads
     next.comparisonInverted = previous.comparisonInverted
-    if (next.baseState && previous.baseState) next.baseState.indexToView = previous.baseState.indexToView
     if (viewModeAtom.get() === ViewMode.CALL_TREE) {
       const showDiff = diffViewAtom.get()
       const previousView = getProfileGroupToView(previous, showDiff)!
       const nextView = getProfileGroupToView(next, showDiff)!
-      nextView.callTreeViewState = saveCallTreeSelection(previousView)
+      nextView.callTreeViewState = saveCallTreeSelection(previousView, previous.groupCallTreeByThreads)
     }
     this.set(next)
     nativeFrameModeAtom.set(mode)

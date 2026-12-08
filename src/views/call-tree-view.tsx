@@ -241,34 +241,36 @@ function SubtreeTable({profile, source, total, onMiddleClick}: {profile: Profile
 export function CallTreeView() {
   const showDiff = useAtom(diffViewAtom)
   const hideNoise = useAtom(hideNoiseAtom)
-  const group = getProfileGroupToView(useAtom(profileGroupAtom), showDiff)!
-  const displayProfile = group.profiles[group.indexToView].profile
-  const allProfiles = group.callTreeViewState?.allThreads ? group.profiles : null
-  const roots = useMemo(() => allProfiles ? allProfiles.map(entry => entry.profile) : [displayProfile], [allProfiles, displayProfile])
+  const stateGroup = useAtom(profileGroupAtom)!
+  const group = getProfileGroupToView(stateGroup, showDiff)!
+  const displayProfile = group.activeProfile!.profile
+  const {threads} = group.threadSelection
+  const groupByThreads = threads.length > 1 && stateGroup.groupCallTreeByThreads
+  const roots = useMemo(() => groupByThreads ? threads.map(group.projectProfile) : [displayProfile],
+    [groupByThreads, threads, group.projectProfile, displayProfile])
   const display = useMemo(() => {
     const total = roots.reduce((sum, profile) => sum + profile.getTotalNonIdleWeight(), 0)
     for (const profile of roots) profile.updateDisplayVisibility(hideNoise, total)
     return {roots, total}
   }, [roots, hideNoise])
-  const initialState = useMemo(() => getInitialCallTreeViewState(displayProfile), [displayProfile])
+  const initialState = useMemo(() => getInitialCallTreeViewState(roots[0]), [roots])
   const storedState = group.callTreeViewState ?? initialState
   const originalFrameCount = group.source.metadata.frames.length
   const restoredState = useMemo(() => restoreCallTreeSelection(storedState, display.roots, originalFrameCount),
     [storedState, display, originalFrameCount])
-  useLayoutEffect(() => {
-    if (restoredState !== storedState) profileGroupAtom.setCallTreeViewState(restoredState)
-  }, [storedState, restoredState])
-
   const selection = useMemo(() => {
     const node = restoredState.selected
     if (!node) return null
     let root = node
     while (root.parent) root = root.parent
     const source = roots.find(profile => profile.groupedCalltreeRoot === root)
-    return source ? {node, root, source} : null
-  }, [roots, restoredState.selected])
-  const state = useMemo(() => restoredState.selected && !selection
-    ? {...restoredState, selected: null} : restoredState, [restoredState, selection])
+    return source ? {node, root, source} : {node: initialState.selected!, root: roots[0].groupedCalltreeRoot, source: roots[0]}
+  }, [restoredState.selected, roots, initialState])
+  const state = useMemo(() => restoredState.selected !== (selection?.node ?? null)
+    ? {...initialState, filter: restoredState.filter} : restoredState, [restoredState, selection, initialState])
+  useLayoutEffect(() => {
+    if (state !== storedState) profileGroupAtom.setCallTreeViewState(state)
+  }, [state, storedState])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -307,10 +309,10 @@ export function CallTreeView() {
         <div className={css(style.treePane)}>
           <ProfileTableHeader>
             <th>
-              {group.profiles.length > 1 && <label className={css(style.controls)}>
-                <input className={css(style.checkbox)} type='checkbox' checked={state.allThreads}
-                  onChange={event => profileGroupAtom.setCallTreeViewState({...state, allThreads: event.currentTarget.checked})} />
-                <span>All threads</span>
+              {threads.length > 1 && <label className={css(style.controls)}>
+                <input className={css(style.checkbox)} type='checkbox' checked={groupByThreads}
+                  onChange={event => profileGroupAtom.setGroupCallTreeByThreads(event.currentTarget.checked)} />
+                <span>Group by threads</span>
               </label>}
             </th>
           </ProfileTableHeader>

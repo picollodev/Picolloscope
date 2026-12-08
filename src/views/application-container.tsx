@@ -50,7 +50,6 @@ export const ApplicationContainer = memo(() => {
         setViewMode={viewModeAtom.set}
         setFlattenRecursion={flattenRecursionAtom.set}
         setMetadataFormatting={metadataFormattingAtom.set}
-        setProfileIndexToView={profileGroupAtom.setProfileIndexToView}
         profileGroup={useAtom(profileGroupAtom)}
         theme={theme}
         flattenRecursion={useAtom(flattenRecursionAtom)}

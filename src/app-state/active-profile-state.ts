@@ -8,7 +8,6 @@ export interface ApplicationState {}
 
 export interface ActiveProfileState {
   profile: Profile
-  index: number
   chronoViewState: FlamechartViewState
   leftHeavyViewState: FlamechartViewState
   sandwichViewState: SandwichViewState
@@ -16,19 +15,17 @@ export interface ActiveProfileState {
 
 export function useActiveProfileState(): ActiveProfileState | null {
   const flattenRecursion = useAtom(flattenRecursionAtom)
-  const profileGroupState = getProfileGroupToView(useAtom(profileGroupAtom), useAtom(diffViewAtom))
+  const showDiff = useAtom(diffViewAtom)
+  const profileGroupState = getProfileGroupToView(useAtom(profileGroupAtom), showDiff)
 
-  if (!profileGroupState) return null
-  if (profileGroupState.indexToView >= profileGroupState.profiles.length) return null
+  const profileState = profileGroupState?.activeProfile
+  if (!profileState) return null
 
-  const index = profileGroupState.indexToView
-  const profileState = profileGroupState.profiles[index]
   return {
-    ...profileGroupState.profiles[profileGroupState.indexToView],
+    ...profileState,
     profile: getProfileToView({
       profile: profileState.profile,
       flattenRecursion,
     }),
-    index: profileGroupState.indexToView,
   }
 }

@@ -18,7 +18,6 @@ import {StatelessComponent} from '../lib/preact-helpers'
 
 interface SandwichViewProps {
   selectedFrame: ProfileFrame | null
-  profileIndex: number
   theme: Theme
   activeProfileState: ActiveProfileState
   setSelectedFrame: (selectedFrame: ProfileFrame | null) => void
@@ -143,7 +142,7 @@ export const SandwichViewContext = createContext<SandwichViewContextData | null>
 
 export const SandwichViewContainer = memo((ownProps: SandwichViewContainerProps) => {
   const {activeProfileState, glCanvas} = ownProps
-  const {sandwichViewState, index} = activeProfileState
+  const {sandwichViewState} = activeProfileState
   const {callerCallee} = sandwichViewState
 
   const theme = useTheme()
@@ -174,7 +173,6 @@ export const SandwichViewContainer = memo((ownProps: SandwichViewContainerProps)
         glCanvas={glCanvas}
         setSelectedFrame={setSelectedFrame}
         selectedFrame={selectedFrame}
-        profileIndex={index}
       />
     </SandwichViewContext.Provider>
   )

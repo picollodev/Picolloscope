@@ -47,7 +47,7 @@ export class Profile {
   }
 
   get displayName(): string {
-    return `${this.name} (TID: ${this.tid})`
+    return this.tid === '' ? this.name : `${this.name} (TID: ${this.tid})`
   }
 
   getOrCreateProfileFrame(frameIdx: number) {
@@ -649,31 +649,41 @@ export class Profile {
     profile.name = this.name;
     profile.valueFormatter = this.valueFormatter;
 
-    function recordSubtree(focalFrameNode: CallTreeNode) {
-      const stack: InputFormat.SampledStack = []
-
-      function visit(node: CallTreeNode) {
-        stack.push(node.frame.key)
-        profile.insertGroupedSample(stack, 0, stack.length, node.selfWeight)
-        for (let child of node.children) {
-          visit(child)
-        }
-        stack.pop()
-      }
-
-      visit(focalFrameNode)
-    }
-
-    for (let node of roots) {
-      recordSubtree(node)
-    }
-
+    profile.insertGroupedSubtrees(roots)
     profile.forEachFrame(frame => {
       frame.visibility = this.framesMap.get(frame.key)!.visibility
     })
     profile.sortGroupedCallTree();
 
     return profile;
+  }
+
+  private insertGroupedSubtrees(roots: readonly CallTreeNode[]) {
+    const stack: InputFormat.SampledStack = []
+    const visit = (node: CallTreeNode) => {
+      stack.push(node.frame.key)
+      // Descendant insertions create the path through a zero-own-weight ancestor.
+      // A zero-weight leaf needs its own insertion to preserve its path.
+      if (node.selfWeight !== 0 || node.children.length === 0) {
+        this.insertGroupedSample(stack, 0, stack.length, node.selfWeight)
+      }
+      for (const child of node.children) visit(child)
+      stack.pop()
+    }
+    for (const root of roots) visit(root)
+  }
+
+  static mergeThreads(threads: readonly Profile[]): Profile {
+    const first = threads[0]
+    const profile = new Profile('', first.metadata, threads.reduce((total, thread) => total + thread.totalWeight, 0))
+    profile.name = `${threads.length} threads`
+    profile.valueFormatter = first.valueFormatter
+    for (const thread of threads) {
+      profile.insertGroupedSubtrees(thread.groupedCalltreeRoot.children)
+      profile.nonIdleRootSelfWeight += thread.nonIdleRootSelfWeight
+    }
+    profile.sortGroupedCallTree()
+    return profile
   }
 
   private classifyDisplayNodes(hideNoise: boolean, total: number): void {
@@ -799,6 +809,7 @@ export class Profile {
       const profile = new Profile(source.tid, metadata, source.totalWeight)
       profile.name = source.name
       profile.valueFormatter = source.valueFormatter
+      profile.nonIdleRootSelfWeight = source.nonIdleRootSelfWeight
 
       const stack: InputFormat.SampledStack = []
       const visit = (node: CallTreeNode, managedDepth: number) => {
