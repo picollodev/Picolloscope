@@ -295,6 +295,10 @@ export class Application extends StatelessComponent<ApplicationProps> {
   }
 
   private onWindowKeyDown = async (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape' && !ev.repeat && !ev.defaultPrevented && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey) {
+      profileGroupAtom.clearSelectionOrPopScope()
+      return
+    }
     if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey ||
         (ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)))) return
     if (ev.key.toLowerCase() === 'h' && !ev.repeat && !ev.ctrlKey && !ev.metaKey && !ev.altKey &&
@@ -312,6 +316,10 @@ export class Application extends StatelessComponent<ApplicationProps> {
     } else if (ev.key.toLowerCase() === 'n') {
       ev.preventDefault()
       profileGroupAtom.cycleNativeFrameMode()
+    } else if (ev.key.toLowerCase() === 'z') {
+      ev.preventDefault()
+      if (ev.shiftKey) profileGroupAtom.popScope()
+      else profileGroupAtom.scopeSelectedMethod()
     } else if (ev.key.toLowerCase() === 'd' && !this.isEmbedded()) {
       ev.preventDefault()
       if (ev.shiftKey) profileGroupAtom.toggleComparisonInverted()
@@ -462,6 +470,11 @@ export class Application extends StatelessComponent<ApplicationProps> {
       return this.renderLanding()
     }
 
+    const profile = activeProfileState.profile
+    if (this.props.profileGroup?.scope && !profile.groupedCalltreeRoot.children.length) {
+      const showBaseline = viewMode === ViewMode.SANDWICH_VIEW && diffViewAtom.get() && profile.baseProfile?.groupedCalltreeRoot.children.length
+      if (!showBaseline) return null
+    }
     if (viewMode === ViewMode.CALL_TREE) return <CallTreeView />
     if (!glCanvas) return null
 

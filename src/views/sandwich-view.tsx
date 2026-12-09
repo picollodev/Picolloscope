@@ -20,28 +20,10 @@ interface SandwichViewProps {
   selectedFrame: ProfileFrame | null
   theme: Theme
   activeProfileState: ActiveProfileState
-  setSelectedFrame: (selectedFrame: ProfileFrame | null) => void
   glCanvas: HTMLCanvasElement
 }
 
 class SandwichView extends StatelessComponent<SandwichViewProps> {
-  private setSelectedFrame = (selectedFrame: ProfileFrame | null) => {
-    this.props.setSelectedFrame(selectedFrame)
-  }
-
-  onWindowKeyPress = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') {
-      this.setSelectedFrame(null)
-    }
-  }
-
-  componentDidMount() {
-    window.addEventListener('keydown', this.onWindowKeyPress)
-  }
-  componentWillUnmount() {
-    window.removeEventListener('keydown', this.onWindowKeyPress)
-  }
-
   render() {
     const style = getStyle(this.props.theme)
 
@@ -155,8 +137,13 @@ export const SandwichViewContainer = memo((ownProps: SandwichViewContainerProps)
   const metadataFormatting = useAtom(metadataFormattingAtom)
   const profileSearchResults = useContext(ProfileSearchContext)
 
-  const tableData = useProfileTableData(profile, tableSortMethod, metadataFormatting, profileSearchResults)
-  const frame = callerCallee?.selectedFrame ?? null
+  const tableData = useProfileTableData(profile, tableSortMethod, metadataFormatting, profileSearchResults,
+    true, profile.getTotalNonIdleWeight(), callerCallee?.selectedFrame)
+  let frame = callerCallee?.selectedFrame ?? null
+  if (frame?.key === -1) {
+    const root = tableData.rowList.find(row => (row.current ?? row.base)?.key === -1)
+    frame = root?.current ?? root?.base ?? null
+  }
   const selectedFrame = frame && (tableData.showDiff || profile.getFrameOwner(frame) === profile) ? frame : null
 
   const contextData: SandwichViewContextData = {
@@ -171,7 +158,6 @@ export const SandwichViewContainer = memo((ownProps: SandwichViewContainerProps)
         theme={theme}
         activeProfileState={activeProfileState}
         glCanvas={glCanvas}
-        setSelectedFrame={setSelectedFrame}
         selectedFrame={selectedFrame}
       />
     </SandwichViewContext.Provider>

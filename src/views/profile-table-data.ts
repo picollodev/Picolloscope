@@ -1,5 +1,5 @@
 import {useMemo} from 'preact/hooks'
-import {Profile, ProfileFrame, FrameComparisonStatus} from '../lib/profile'
+import {Profile, ProfileFrame, ProfileKind, FrameComparisonStatus} from '../lib/profile'
 import {ProfileSearchResults} from '../lib/profile-search'
 import {MetadataFormatting} from '../lib/metadata-formatting'
 import {SortMethod, SortField, SortDirection, hideNoiseAtom, diffViewAtom} from '../app-state'
@@ -11,10 +11,10 @@ export interface ProfileTableRow {
   base?: ProfileFrame
 }
 
-export function useProfileTableData(profile: Profile, tableSortMethod: SortMethod, metadataFormatting: MetadataFormatting, profileSearchResults: ProfileSearchResults | null, includeRootRow = true, totalWeight = profile.getTotalNonIdleWeight()) {
+export function useProfileTableData(profile: Profile, tableSortMethod: SortMethod, metadataFormatting: MetadataFormatting, profileSearchResults: ProfileSearchResults | null, includeRootRow = true, totalWeight = profile.getTotalNonIdleWeight(), selectedFrame?: ProfileFrame, allowDiff = true) {
   const hideNoise = useAtom(hideNoiseAtom)
   const diffView = useAtom(diffViewAtom)
-  const showDiff = diffView && !!profile.frameMatches
+  const showDiff = allowDiff && diffView && !!profile.frameMatches
   const baseProfile = showDiff ? profile.baseProfile : undefined
   const baseSearchResults = useMemo(() => baseProfile && profileSearchResults
     ? new ProfileSearchResults(baseProfile, profileSearchResults.searchQuery, metadataFormatting) : null,
@@ -23,13 +23,16 @@ export function useProfileTableData(profile: Profile, tableSortMethod: SortMetho
     profileSearchResults?.getMatchForFrame(frame) ?? baseSearchResults?.getMatchForFrame(frame) ?? null,
     [profileSearchResults, baseSearchResults])
 
-  const rowList = useMemo(() => {
-    const rows: ProfileTableRow[] = []
+  useMemo(() => {
     profile.updateDisplayVisibility(hideNoise, totalWeight)
     baseProfile?.updateDisplayVisibility(hideNoise, baseProfile.getTotalNonIdleWeight())
+  }, [profile, baseProfile, hideNoise, totalWeight])
+  const reveal = selectedFrame?.hidden ? selectedFrame : null
 
+  const rowList = useMemo(() => {
+    const rows: ProfileTableRow[] = []
     const addRow = (row: ProfileTableRow) => {
-      if ((!row.current || row.current.hidden) && (!row.base || row.base.hidden)) return
+      if ((!row.current || row.current.hidden) && (!row.base || row.base.hidden) && row.current !== reveal && row.base !== reveal) return
       const frame = row.current ?? row.base!
       if (profileSearchResults && !getSearchMatchForFrame(frame)) return
       rows.push(row)
@@ -53,6 +56,7 @@ export function useProfileTableData(profile: Profile, tableSortMethod: SortMetho
 
     if (includeRootRow) {
       const makeRoot = (source: Profile, epsilon = 0) => {
+        if (source.kind === ProfileKind.Subprofile && !source.groupedCalltreeRoot.children.length) return undefined
         let selfWeight = 0
         source.forEachFrame(frame => { selfWeight += frame.selfWeight })
         const root = new ProfileFrame(-1, {name: '(root)'})
@@ -61,7 +65,9 @@ export function useProfileTableData(profile: Profile, tableSortMethod: SortMetho
         root.addToSelfWeight(total - selfWeight - epsilon)
         return root
       }
-      rows.push({current: makeRoot(profile, 0.000000001), base: baseProfile && makeRoot(baseProfile)})
+      const current = makeRoot(profile, 0.000000001)
+      const base = baseProfile && makeRoot(baseProfile)
+      if (current || base) rows.push({current, base})
     }
 
     switch (tableSortMethod.field) {
@@ -87,7 +93,7 @@ export function useProfileTableData(profile: Profile, tableSortMethod: SortMetho
     }
     if (tableSortMethod.direction === SortDirection.DESCENDING) rows.reverse()
     return rows
-  }, [profile, baseProfile, profileSearchResults, getSearchMatchForFrame, tableSortMethod, metadataFormatting, includeRootRow, hideNoise, totalWeight, showDiff])
+  }, [profile, baseProfile, profileSearchResults, getSearchMatchForFrame, tableSortMethod, metadataFormatting, includeRootRow, hideNoise, totalWeight, showDiff, reveal])
 
   const getIndexForFrame = useMemo(() => {
     const indices = new Map<ProfileFrame, number>()

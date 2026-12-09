@@ -69,6 +69,8 @@ export function attachBaseProfileGroup(profileGroup: ProfileGroup, baseProfileGr
     // Publish a new profile identity for caches that predate the comparison.
     const current = profile.shallowClone()
     attachBaseProfile(current, baseProfile)
+    const scope = profileGroup.methodScopes.get(profile)
+    if (scope) profileGroup.methodScopes.set(current, scope.withBaseline(current))
     profileGroup.profiles[index] = current
   }
   profileGroup.baseProfileGroup = baseProfileGroup

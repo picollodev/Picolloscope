@@ -134,9 +134,9 @@ export class Profile {
     this.classifyFrameVisibility(this.getTotalNonIdleWeight())
   }
 
-  forEachCallGrouped(openFrame: (node: CallTreeNode, value: number) => boolean | void, closeFrame: (node: CallTreeNode, value: number) => void) {
+  forEachCallGrouped(openFrame: (node: CallTreeNode, value: number) => boolean | void, closeFrame: (node: CallTreeNode, value: number) => void, reveal?: CallTreeNode) {
     function visit(node: CallTreeNode, start: number) {
-      const visible = !node.isRoot && !node.hidden
+      const visible = !node.isRoot && (!node.hidden || node === reveal)
       let descend = true
       if (visible) {
         descend = openFrame(node, start) !== false
@@ -642,6 +642,27 @@ export class Profile {
     return this.getProfileForSubtrees(focalFrame.groupedNodes)
   }
 
+  getScopeRoots(frameId: number | null): CallTreeNode[] {
+    const frame = frameId === null ? undefined : this.framesMap.get(frameId)
+    return frame?.groupedNodes.filter(node => {
+      // The outer occurrence already includes every recursive call beneath it.
+      for (let parent = node.parent; parent; parent = parent.parent) {
+        if (parent.frame === frame) return false
+      }
+      return true
+    }) ?? []
+  }
+
+  getProfileForScope(frameId: number | null): Profile {
+    const scoped = this.getProfileForSubtrees(this.getScopeRoots(frameId))
+    scoped.totalWeight = scoped.getTotalNonIdleWeight()
+    return scoped
+  }
+
+  getFrame(frameId: number): ProfileFrame | undefined {
+    return this.framesMap.get(frameId)
+  }
+
   getProfileForSubtrees(roots: readonly CallTreeNode[]): Profile {
 
     const profile = new Profile(this.tid, this.metadata)
@@ -807,6 +828,7 @@ export class Profile {
 
     return source => {
       const profile = new Profile(source.tid, metadata, source.totalWeight)
+      profile.kind = source.kind
       profile.name = source.name
       profile.valueFormatter = source.valueFormatter
       profile.nonIdleRootSelfWeight = source.nonIdleRootSelfWeight

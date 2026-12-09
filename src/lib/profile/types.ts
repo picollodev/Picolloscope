@@ -2,6 +2,7 @@ import { InputFormat } from "../input-format-spec";
 import {formatMethodMetadata, getFrameFullName, MetadataFormatting} from '../metadata-formatting'
 import { createValueFormatter } from "../value-formatters";
 import { Profile } from "./profile";
+import type {MethodScope} from './method-scope'
 
 const unknownName = /unknown/i
 
@@ -25,6 +26,7 @@ export class ProfileGroup {
   // A reference to metadata passed into profiles, so inside arrays can be replaced or pushed into
   readonly metadata: InputFormat.Metadata = { frames: [] }
   readonly profiles: Profile[] = []
+  readonly methodScopes = new WeakMap<Profile, MethodScope>()
   indexToView: number = 0;
 
   constructor(public name: string, private readonly ignoredNamespacePrefixes?: readonly string[]) {
@@ -202,9 +204,9 @@ export class ProfileFrame extends HasWeights {
 export class CallTreeNode extends HasWeights {
   hidden = false;
 
-  *visibleChildren(): IterableIterator<CallTreeNode> {
+  *visibleChildren(reveal?: CallTreeNode): IterableIterator<CallTreeNode> {
     for (const child of this.children) {
-      if (child.hidden) yield* child.visibleChildren()
+      if (child.hidden && child !== reveal) yield* child.visibleChildren(reveal)
       else yield child
     }
   }

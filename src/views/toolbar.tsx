@@ -43,6 +43,8 @@ const keyboardShortcuts = [
   { keys: 'r', action: <Fragment>Toggle <b style={{fontWeight: 'bold'}}>r</b>ecursion collapse</Fragment> },
   methodNameShortcut,
   nativeFrameShortcut,
+  { keys: 'z', action: 'Scope to the selected managed method' },
+  { keys: 'shift+z', action: 'Pop one scope level' },
   { keys: '. or >', action: 'Go to next profile/thread if one is available' },
   { keys: ', or <', action: 'Go to previous profile/thread if one is available' },
   { keys: 'p', action: <Fragment>Open the <b style={{fontWeight: 'bold'}}>p</b>rofile/thread selector if available</Fragment> },
@@ -128,7 +130,9 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
     const profile = activeProfileState?.profile
     const selection = profileGroup.threadSelection
     const count = selection.ids.size
-    const label = count === 1 ? profile?.displayName : count === profiles.length ? 'All Threads' : `${count} threads`
+    const scope = profileGroup.scope
+    const label = scope ? `${scope.name} (${count} ${count === 1 ? 'thread' : 'threads'})`
+      : count === 1 ? profile?.displayName : count === profiles.length ? 'All Threads' : `${count} threads`
     const title = props.urlParams.title || profileGroup.name
     const base = source?.baseProfileGroup
     const explicitTitles = showComparison && !!props.urlParams.title && !!props.urlParams.baseTitle && props.urlParams.title !== props.urlParams.baseTitle
@@ -151,7 +155,7 @@ function ToolbarCenterContent(props: ToolbarProps): JSX.Element {
       const content = open ? (
         <span onMouseEnter={open} onClick={open}>
           {profileSummary}
-          {count === 1 && <span className={css(style.toolbarProfileIndex)}>
+          {!scope && count === 1 && <span className={css(style.toolbarProfileIndex)}>
             {' '}({profiles.findIndex(thread => selection.ids.has(thread.tid)) + 1}/{profiles.length})
           </span>}
         </span>
@@ -214,12 +218,14 @@ function ShortcutsPopup({close, embedded, currentValues}: {
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
+        ev.preventDefault()
+        ev.stopImmediatePropagation()
         close()
       }
     }
-    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
     return () => {
-      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keydown', onKeyDown, true)
     }
   }, [close])
 
@@ -280,6 +286,15 @@ function ToolbarRightContent(props: ToolbarProps & { openShortcuts(): void }) {
 
   return (
     <Fragment>
+      {props.profileGroup?.scope && <button type='button' className={css(style.toolbarTab, style.clearScopes, style.toolbarTabActive)}
+        onClick={profileGroupAtom.clearScopes} title='Clear all scopes' aria-label='Clear all scopes'>
+        <span className={css(style.toolbarIcon)}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12.531 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14v6a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341l.427-.473"/>
+            <path d="m16.5 3.5 5 5"/><path d="m21.5 3.5-5 5"/>
+          </svg>
+        </span>
+      </button>}
       {!embedded && props.profileGroup && <div
         className={css(style.toolbarTab, hasBase && diffView && style.toolbarTabActive)}
         onClick={props.toggleDiff} title={hasBase ? 'Toggle diff view (d)' : 'Open a base profile for diff (d)'}>
@@ -433,6 +448,12 @@ const getStyle = withTheme(theme => {
       color: 'inherit',
       cursor: 'pointer',
       verticalAlign: 'middle',
+    },
+    clearScopes: {
+      border: 0,
+      color: 'inherit',
+      font: 'inherit',
+      cursor: 'pointer',
     },
     toolbarIcon: {
       display: 'inline-flex',

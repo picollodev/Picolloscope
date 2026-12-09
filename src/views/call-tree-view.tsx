@@ -4,7 +4,7 @@ import {css, StyleSheet} from 'aphrodite'
 import {CallTreeNode, Profile, ProfileFrame} from '../lib/profile'
 import {metadataFormattingAtom, profileGroupAtom, tableSortMethodAtom, searchIsActiveAtom, searchQueryAtom, hideNoiseAtom, diffViewAtom} from '../app-state'
 import {exactMatchStrings, ProfileSearchResults} from '../lib/profile-search'
-import {CallTreeViewState, getInitialCallTreeViewState, getProfileGroupToView, restoreCallTreeSelection} from '../app-state/profile-group'
+import {CallTreeViewState, getCallTreeProfiles, getInitialCallTreeViewState, getProfileGroupToView, restoreCallTreeSelection} from '../app-state/profile-group'
 import {useAtom} from '../lib/atom'
 import {Vec2} from '../lib/math'
 import {HighlightedText, ProfileTableView, ProfileTableHeader, useCopySelectedFrame, useFocusOnMount} from './profile-table-view'
@@ -29,7 +29,7 @@ function isExpanded(node: CallTreeNode, expanded: Set<CallTreeNode>): boolean {
 }
 
 // The roots carry their profile's formatting and label; descendants use existing nodes.
-function CallTree({display, state}: {display: {roots: Profile[]; total: number}; state: CallTreeViewState}) {
+function CallTree({display, state}: {display: {roots: Profile[]; total: number; showProfileRoots: boolean}; state: CallTreeViewState}) {
   const {roots, total} = display
   const searchIsActive = useAtom(searchIsActiveAtom)
   const searchQuery = useAtom(searchQueryAtom)
@@ -55,6 +55,7 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number};
   const [hover, setHover] = useState<{row: TreeRow; offset: Vec2; element: HTMLDivElement} | null>(null)
   const hoverProfile = useRef(roots[0])
   if (hover) hoverProfile.current = hover.row.profile
+  const reveal = state.selected?.hidden ? state.selected : undefined
   const {rows, retained} = useMemo(() => {
     const result: TreeRow[] = []
     const retained = new Set<CallTreeNode>()
@@ -65,13 +66,15 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number};
           for (let parent: CallTreeNode | null = node; parent && !retained.has(parent); parent = parent.parent) {
             retained.add(parent)
           }
-        }, () => {})
+        }, () => {}, reveal)
       }
       const node = profile.groupedCalltreeRoot
       if (filter && !retained.has(node)) continue
-      result.push({node, profile, depth: 0})
-      if (!filter && !isExpanded(node, state.expanded)) continue
-      let depth = 1
+      let depth = 0
+      if (display.showProfileRoots) {
+        result.push({node, profile, depth: depth++})
+        if (!filter && !isExpanded(node, state.expanded)) continue
+      }
       const included: boolean[] = []
       profile.forEachCallGrouped(node => {
         const include = !filter || retained.has(node)
@@ -79,12 +82,12 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number};
         if (!include) return false
         result.push({node, profile, depth: depth++})
         return !!filter || isExpanded(node, state.expanded)
-      }, () => { if (included.pop()) depth-- })
+      }, () => { if (included.pop()) depth-- }, reveal)
     }
     return {rows: result, retained}
-  }, [display, state.expanded, filter, getMatch])
+  }, [display, state.expanded, filter, getMatch, reveal])
   const hasVisibleChildren = (node: CallTreeNode) => {
-    for (const child of node.visibleChildren()) {
+    for (const child of node.visibleChildren(reveal)) {
       if (!filter || retained.has(child)) return true
     }
     return false
@@ -169,10 +172,10 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number};
               const {node, profile, depth} = row
               const expanded = !!filter || isExpanded(node, state.expanded)
               const hasChildren = hasVisibleChildren(node)
-              const name = depth === 0 ? profile.displayName : node.frame.getDisplayName(formatting)
-              const ranges = depth > 0 ? getMatch?.(profile, node.frame) : null
-              const weight = depth === 0 ? profile.getTotalNonIdleWeight() : node.totalWeight
-              const selfWeight = depth === 0 ? profile.getNonIdleRootSelfWeight() : node.selfWeight
+              const name = node.isRoot ? profile.displayName : node.frame.getDisplayName(formatting)
+              const ranges = node.isRoot ? null : getMatch?.(profile, node.frame)
+              const weight = node.isRoot ? profile.getTotalNonIdleWeight() : node.totalWeight
+              const selfWeight = node.isRoot ? profile.getNonIdleRootSelfWeight() : node.selfWeight
               return (
                 <div id={`call-tree-row-${first + offset}`} key={first + offset} role='treeitem'
                   aria-level={depth + 1} aria-selected={state.selected === node}
@@ -195,7 +198,7 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number};
                   </button>
                   <ProfileValueCell inlineCell formatter={profile} weight={weight} total={total}
                     barShare={weight ? 100 * selfWeight / weight : 0} />
-                  {depth > 0 && <ColorChit color={colors.get(profile)!(node.frame)} />}
+                  {!node.isRoot && <ColorChit color={colors.get(profile)!(node.frame)} />}
                   <span>
                     {ranges ? <HighlightedText text={name} ranges={ranges.length ? ranges : [[0, name.length]]}
                       selected={state.selected === node} /> : name}
@@ -209,7 +212,7 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number};
         selectNext={() => selectMatch(1)} selectPrev={() => selectMatch(-1)} />
       {container.current && <Hovertip
         containerSize={new Vec2(container.current.clientWidth, container.current.clientHeight)}
-        offset={hover?.offset ?? null} frame={hover && hover.row.depth > 0 ? hover.row.node.frame : null}
+        offset={hover?.offset ?? null} frame={hover && !hover.row.node.isRoot ? hover.row.node.frame : null}
         anchorRow={hover?.element}
         node={hover?.row.node} totalWeight={total}
         formatter={hoverProfile.current} />}
@@ -226,7 +229,7 @@ function SubtreeTable({profile, source, total, onMiddleClick}: {profile: Profile
   const searchResults = useMemo(() => searchIsActive && searchQuery
     ? new ProfileSearchResults(profile, searchQuery, formatting) : null,
     [profile, searchQuery, searchIsActive, formatting])
-  const tableData = useProfileTableData(profile, sortMethod, formatting, searchResults, false, total)
+  const tableData = useProfileTableData(profile, sortMethod, formatting, searchResults, false, total, undefined, /* allowDiff */ false)
   const [selection, setSelection] = useState<{profile: Profile; frame: ProfileFrame | null} | null>(null)
   return <ProfileTableView profile={profile} tableData={tableData} totalWeight={total}
     selectedFrame={selection?.profile === profile ? selection.frame : null}
@@ -246,13 +249,13 @@ export function CallTreeView() {
   const displayProfile = group.activeProfile!.profile
   const {threads} = group.threadSelection
   const groupByThreads = threads.length > 1 && stateGroup.groupCallTreeByThreads
-  const roots = useMemo(() => groupByThreads ? threads.map(group.projectProfile) : [displayProfile],
-    [groupByThreads, threads, group.projectProfile, displayProfile])
+  const roots = useMemo(() => getCallTreeProfiles(group, groupByThreads),
+    [groupByThreads, threads, group.projectProfile, group.scope, displayProfile])
   const display = useMemo(() => {
     const total = roots.reduce((sum, profile) => sum + profile.getTotalNonIdleWeight(), 0)
     for (const profile of roots) profile.updateDisplayVisibility(hideNoise, total)
-    return {roots, total}
-  }, [roots, hideNoise])
+    return {roots, total, showProfileRoots: !group.scope || groupByThreads}
+  }, [roots, hideNoise, group.scope, groupByThreads])
   const initialState = useMemo(() => getInitialCallTreeViewState(roots[0]), [roots])
   const storedState = group.callTreeViewState ?? initialState
   const originalFrameCount = group.source.metadata.frames.length
@@ -271,25 +274,14 @@ export function CallTreeView() {
   useLayoutEffect(() => {
     if (state !== storedState) profileGroupAtom.setCallTreeViewState(state)
   }, [state, storedState])
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (searchIsActiveAtom.get() || state.filter) {
-          searchIsActiveAtom.set(false)
-          profileGroupAtom.setCallTreeViewState({...state, filter: undefined})
-        } else {
-          profileGroupAtom.setCallTreeViewState({...state, selected: null})
-        }
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [state])
   const subtree = useMemo(() => {
     if (!selection) return null
     const {node, root, source} = selection
-    return {source, profile: source.getProfileForSubtrees(node === root ? node.children : [node])}
-  }, [selection])
+    if (node === root || (group.scope && root.children.length === 1 && node === root.children[0])) {
+      return {source, profile: source}
+    }
+    return {source, profile: source.getProfileForSubtrees([node])}
+  }, [selection, group.scope])
   const filterByFrame = (frame: ProfileFrame) => {
     searchIsActiveAtom.set(false)
     searchQueryAtom.set(frame.name)
