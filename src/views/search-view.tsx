@@ -1,6 +1,6 @@
 import {StyleSheet, css} from 'aphrodite'
-import {h, createContext, ComponentChildren, Fragment} from 'preact'
-import {useCallback, useRef, useEffect, useMemo} from 'preact/hooks'
+import {h, createContext, createRef, ComponentChildren, Fragment} from 'preact'
+import {useCallback, useEffect, useMemo} from 'preact/hooks'
 import {memo} from 'preact/compat'
 import {Sizes, FontSize} from './style'
 import {ProfileSearchResults} from '../lib/profile-search'
@@ -40,6 +40,17 @@ interface SearchViewProps {
   selectPrev: () => void
 }
 
+const findInput = createRef<HTMLInputElement>()
+
+export function openFind(query?: string) {
+  if (query !== undefined) searchQueryAtom.set(query)
+  searchIsActiveAtom.set(true)
+  requestAnimationFrame(() => {
+    findInput.current?.focus()
+    findInput.current?.select()
+  })
+}
+
 export const SearchView = memo(({numResults, resultIndex, selectNext, selectPrev}: SearchViewProps) => {
   const theme = useTheme()
   const style = getStyle(theme)
@@ -55,8 +66,6 @@ export const SearchView = memo(({numResults, resultIndex, selectNext, selectPrev
     },
     [setSearchQuery],
   )
-
-  const inputRef = useRef<HTMLInputElement | null>(null)
 
   const close = useCallback(() => setSearchIsActive(false), [setSearchIsActive])
 
@@ -94,19 +103,7 @@ export const SearchView = memo(({numResults, resultIndex, selectNext, selectPrev
           !(ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)))) {
         ev.preventDefault()
 
-        if (inputRef.current) {
-          // If the search box is already open, then re-select it immediately.
-          inputRef.current.select()
-        } else {
-          // Otherwise, focus the search, then focus the input on the next
-          // frame, when the search box should have mounted.
-          setSearchIsActive(true)
-          requestAnimationFrame(() => {
-            if (inputRef.current) {
-              inputRef.current.select()
-            }
-          })
-        }
+        openFind()
       }
     }
 
@@ -114,7 +111,7 @@ export const SearchView = memo(({numResults, resultIndex, selectNext, selectPrev
     return () => {
       window.removeEventListener('keydown', onWindowKeyDown)
     }
-  }, [setSearchIsActive])
+  }, [])
 
   if (!searchIsActive) return null
 
@@ -125,13 +122,13 @@ export const SearchView = memo(({numResults, resultIndex, selectNext, selectPrev
       </span>
       <span className={css(style.inputContainer)}>
         <input
+          ref={findInput}
           className={css(style.input)}
           value={searchQuery}
           onInput={onInput}
           onKeyDown={onKeyDown}
           onKeyUp={stopPropagation}
           onKeyPress={stopPropagation}
-          ref={inputRef}
         />
       </span>
       {numResults != null && (

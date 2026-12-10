@@ -59,7 +59,6 @@ export type ProfileGroupState = {
 } | null
 
 export interface CallTreeViewState {
-  filter?: string
   // Thread roots start expanded, so their entries mark collapsed roots.
   expanded: Set<CallTreeNode>
   selected: CallTreeNode | null
@@ -84,7 +83,10 @@ export function getProfileGroupToView(state: ProfileGroupState, showDiff: boolea
   return showDiff && state?.comparisonInverted && state.baseState ? state.baseState : state
 }
 
-export function getCallTreeProfiles(state: NonNullable<ProfileGroupState>, groupByThreads: boolean): Profile[] {
+export function getCallTreeProfiles(
+  state: Pick<NonNullable<ProfileGroupState>, 'threadSelection' | 'scope' | 'projectProfile' | 'activeProfile'>,
+  groupByThreads: boolean,
+): Profile[] {
   const {threads} = state.threadSelection
   if (groupByThreads && threads.length > 1) {
     return threads.map(thread => state.projectProfile(state.scope?.applyTo(thread) ?? thread))
@@ -130,7 +132,6 @@ function saveCallTreeSelection(previous: NonNullable<ProfileGroupState>, groupBy
   return {
     expanded: new Set(),
     selected: null,
-    filter: state.filter,
     selectionToRestore: {tid: profile.tid, path},
   }
 }
@@ -167,7 +168,7 @@ export function restoreCallTreeSelection(
 
   const expanded = new Set<CallTreeNode>()
   for (let node = selected.parent; node && !node.isRoot; node = node.parent) expanded.add(node)
-  return {expanded, selected, filter: state.filter}
+  return {expanded, selected}
 }
 
 function createNativeProfileGetter(group: ProfileGroup, mode: NativeFrameMode): (profile: Profile) => Profile {
@@ -290,7 +291,7 @@ function withScope(previous: NonNullable<ProfileGroupState>, scope: MethodScope 
       if (node.isRoot) expanded.delete(node)
       else expanded.add(node)
     }
-    next.callTreeViewState = {selected, expanded, filter: tree.filter}
+    next.callTreeViewState = {selected, expanded}
     previous.savedViews.set(scopedSource(previous.threadSelection, previous.scope)!, {...previous.activeProfile, callTreeViewState: tree})
   }
   next.savedViews.set(scopedSource(next.threadSelection, scope)!, next.activeProfile)
@@ -314,9 +315,7 @@ function withActiveProfile(state: NonNullable<ProfileGroupState>, threadSelectio
     if (callTreeViewState && state.activeProfile) {
       state.savedViews.set(scopedSource(previous, state.scope)!, {...state.activeProfile, callTreeViewState})
     }
-    const filter = callTreeViewState?.filter
-    const saved = activeProfile.callTreeViewState
-    callTreeViewState = saved?.filter === filter ? saved : {...(saved ?? getInitialCallTreeViewState(activeProfile.profile)), filter}
+    callTreeViewState = activeProfile.callTreeViewState
   }
   return {...state, threadSelection, activeProfile, callTreeViewState, scope}
 }
@@ -652,10 +651,6 @@ export class ProfileGroupAtom extends Atom<ProfileGroupState> {
     }
     if (mode === ViewMode.CALL_TREE) {
       const tree = view.callTreeViewState ?? getInitialCallTreeViewState(getCallTreeProfiles(view, this.state!.groupCallTreeByThreads)[0])
-      if (tree.filter) {
-        this.setCallTreeViewState({...tree, filter: undefined})
-        return
-      }
       if (tree.selected && (!view.scope || view.activeProfile.profile.groupedCalltreeRoot.children.length > 0)) {
         this.setCallTreeViewState({...tree, selected: null})
         return

@@ -23,36 +23,35 @@ export function useProfileTableData(profile: Profile, tableSortMethod: SortMetho
     profileSearchResults?.getMatchForFrame(frame) ?? baseSearchResults?.getMatchForFrame(frame) ?? null,
     [profileSearchResults, baseSearchResults])
 
-  useMemo(() => {
+  const profileRows = useMemo(() => {
     profile.updateDisplayVisibility(hideNoise, totalWeight)
     baseProfile?.updateDisplayVisibility(hideNoise, baseProfile.getTotalNonIdleWeight())
-  }, [profile, baseProfile, hideNoise, totalWeight])
-  const reveal = selectedFrame?.hidden ? selectedFrame : null
-
-  const rowList = useMemo(() => {
     const rows: ProfileTableRow[] = []
-    const addRow = (row: ProfileTableRow) => {
-      if ((!row.current || row.current.hidden) && (!row.base || row.base.hidden) && row.current !== reveal && row.base !== reveal) return
-      const frame = row.current ?? row.base!
-      if (profileSearchResults && !getSearchMatchForFrame(frame)) return
-      rows.push(row)
-    }
     if (showDiff) {
       for (const entries of profile.frameMatches!.values()) {
         for (const {frame} of entries) {
           const status = frame.comparisonStatus! * profile.matchingDirection
           if (status === FrameComparisonStatus.Matched) {
-            addRow(profile.matchingDirection === 1
+            rows.push(profile.matchingDirection === 1
               ? {current: frame, base: frame.matchingFrame}
               : {current: frame.matchingFrame, base: frame})
           } else {
-            addRow(status === FrameComparisonStatus.New ? {current: frame} : {base: frame})
+            rows.push(status === FrameComparisonStatus.New ? {current: frame} : {base: frame})
           }
         }
       }
     } else {
-      profile.forEachFrame(frame => addRow({current: frame}))
+      profile.forEachFrame(frame => rows.push({current: frame}))
     }
+    return rows
+  }, [profile, baseProfile, hideNoise, totalWeight, showDiff])
+
+  const reveal = selectedFrame?.hidden ? selectedFrame : null
+  const rowList = useMemo(() => {
+    const rows = profileRows.filter(row => {
+      if ((!row.current || row.current.hidden) && (!row.base || row.base.hidden) && row.current !== reveal && row.base !== reveal) return false
+      return !profileSearchResults || !!getSearchMatchForFrame(row.current ?? row.base!)
+    })
 
     if (includeRootRow) {
       const makeRoot = (source: Profile, epsilon = 0) => {
@@ -93,7 +92,7 @@ export function useProfileTableData(profile: Profile, tableSortMethod: SortMetho
     }
     if (tableSortMethod.direction === SortDirection.DESCENDING) rows.reverse()
     return rows
-  }, [profile, baseProfile, profileSearchResults, getSearchMatchForFrame, tableSortMethod, metadataFormatting, includeRootRow, hideNoise, totalWeight, showDiff, reveal])
+  }, [profileRows, profile, baseProfile, profileSearchResults, getSearchMatchForFrame, tableSortMethod, metadataFormatting, includeRootRow, showDiff, reveal])
 
   const getIndexForFrame = useMemo(() => {
     const indices = new Map<ProfileFrame, number>()
