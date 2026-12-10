@@ -8,10 +8,9 @@ import {MetadataFormatting} from '../lib/metadata-formatting'
 import {CallTreeViewState, getCallTreeProfiles, getInitialCallTreeViewState, getProfileGroupToView, restoreCallTreeSelection} from '../app-state/profile-group'
 import {useAtom} from '../lib/atom'
 import {Vec2} from '../lib/math'
-import {HighlightedText, ProfileTableView, ProfileTableHeader, useCopySelectedFrame, useFocusOnMount} from './profile-table-view'
+import {FrameLabel, ProfileTableView, ProfileTableHeader, useCopySelectedFrame, useFocusOnMount} from './profile-table-view'
 import {ProfileValueCell} from './profile-weight-table'
 import {useProfileTableData} from './profile-table-data'
-import {ColorChit} from './color-chit'
 import {createGetCSSColorForFrame, getFrameToColorBucket} from '../app-state/getters'
 import {ScrollableListView} from './scrollable-list-view'
 import {Hovertip} from './hovertip'
@@ -169,8 +168,6 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number; 
               const {node, profile, depth} = row
               const expanded = !!filter || isExpanded(node, state.expanded)
               const hasChildren = hasVisibleChildren(node)
-              const name = node.isRoot ? profile.displayName : node.frame.getDisplayName(formatting)
-              const ranges = node.isRoot ? null : getMatch?.(profile, node.frame)
               const weight = node.isRoot ? profile.getTotalNonIdleWeight() : node.totalWeight
               const selfWeight = node.isRoot ? profile.getNonIdleRootSelfWeight() : node.selfWeight
               return (
@@ -195,11 +192,9 @@ function CallTree({display, state}: {display: {roots: Profile[]; total: number; 
                   </button>
                   <ProfileValueCell inlineCell formatter={profile} weight={weight} total={total}
                     barShare={weight ? 100 * selfWeight / weight : 0} />
-                  {!node.isRoot && <ColorChit color={colors.get(profile)!(node.frame)} />}
-                  <span>
-                    {ranges ? <HighlightedText text={name} ranges={ranges.length ? ranges : [[0, name.length]]}
-                      selected={state.selected === node} /> : name}
-                  </span>
+                  {node.isRoot ? <span>{profile.displayName}</span> :
+                    <FrameLabel frame={node.frame} formatting={formatting} color={colors.get(profile)!(node.frame)}
+                      ranges={getMatch?.(profile, node.frame)} selected={state.selected === node} />}
                 </div>
               )
             })}

@@ -8,6 +8,7 @@ import {sortBy} from '../lib/utils'
 import {useTheme, withTheme} from './themes/theme'
 import {showTimeAtom} from '../app-state'
 import {useAtom} from '../lib/atom'
+import {popupFade, useHoverPopup} from './use-hover-popup'
 
 enum SortField {
   NAME = 'name',
@@ -128,9 +129,6 @@ interface ProfileSelectProps {
   children: (open: (event: MouseEvent | KeyboardEvent) => void) => ComponentChild
 }
 
-const closeDelayMs = 500
-const fadeDurationMs = 1000
-
 function stopPropagation(ev: Event) {
   ev.stopPropagation()
 }
@@ -182,40 +180,15 @@ function getSortedFilteredProfiles(profiles: Profile[], filterText: string, sort
 
 export function ProfileSelect({className, profiles, selectedThreadIds, setSelectedThreadIds, children}: ProfileSelectProps) {
   const style = getStyle(useTheme())
-  const [visible, setVisible] = useState(false)
+  const {visible, fading, open: show, cancelClose, scheduleClose} = useHoverPopup()
   const [ctrlHeld, setCtrlHeld] = useState(false)
-  const [fading, setFading] = useState(false)
-  const closeTimer = useRef<number | undefined>(undefined)
   const showCheckboxes = ctrlHeld || selectedThreadIds.size > 1
   const allSelected = selectedThreadIds.size === profiles.length
 
-  const clearCloseTimer = useCallback(() => {
-    window.clearTimeout(closeTimer.current)
-    closeTimer.current = undefined
-  }, [])
-  useEffect(() => clearCloseTimer, [clearCloseTimer])
-
-  const cancelClose = useCallback(() => {
-    clearCloseTimer()
-    setFading(false)
-  }, [clearCloseTimer])
-
-  const close = useCallback(() => {
-    cancelClose()
-    setVisible(false)
-  }, [cancelClose])
-
   const open = useCallback((event: MouseEvent | KeyboardEvent) => {
-    cancelClose()
     setCtrlHeld(event.ctrlKey)
-    setVisible(true)
-  }, [cancelClose])
-
-  const scheduleClose = () => {
-    if (!visible || closeTimer.current !== undefined) return
-    setFading(true)
-    closeTimer.current = window.setTimeout(close, closeDelayMs + fadeDurationMs)
-  }
+    show()
+  }, [show])
 
   useEffect(() => {
     const onKeyPress = (event: KeyboardEvent) => {
@@ -232,22 +205,13 @@ export function ProfileSelect({className, profiles, selectedThreadIds, setSelect
     if (!visible) return
     // Capture keys before the filter input stops propagation.
     const updateCtrl = (event: KeyboardEvent) => setCtrlHeld(event.ctrlKey)
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        close()
-        return
-      }
-      updateCtrl(event)
-    }
-    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keydown', updateCtrl, true)
     window.addEventListener('keyup', updateCtrl, true)
     return () => {
-      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keydown', updateCtrl, true)
       window.removeEventListener('keyup', updateCtrl, true)
     }
-  }, [close, visible])
+  }, [visible])
 
   const [filterText, setFilterText] = useState('')
   const [sortMethod, setSortMethod] = useState<SortMethod>({
@@ -686,10 +650,7 @@ const getStyle = withTheme(theme =>
       alignItems: 'center',
       flexDirection: 'column',
     },
-    fading: {
-      opacity: 0,
-      transition: `opacity ${fadeDurationMs}ms linear ${closeDelayMs}ms`,
-    },
+    fading: popupFade,
     profileIndex: {
       textAlign: 'right',
       display: 'inline-block',

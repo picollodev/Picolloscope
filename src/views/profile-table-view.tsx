@@ -126,6 +126,20 @@ export function HighlightedText({text, ranges, selected = false}: {text: string;
   return <span>{spans}</span>
 }
 
+export function FrameLabel({frame, formatting, color, ranges, selected}: {
+  frame: ProfileFrame
+  formatting: MetadataFormatting
+  color: string
+  ranges?: [number, number][] | null
+  selected?: boolean
+}) {
+  const name = frame.getDisplayName(formatting)
+  return <Fragment>
+    <ColorChit color={color} />
+    <span>{ranges ? <HighlightedText text={name} ranges={ranges.length ? ranges : [[0, name.length]]} selected={selected} /> : name}</span>
+  </Fragment>
+}
+
 const ProfileTableRowView = ({
   row,
   showDiff,

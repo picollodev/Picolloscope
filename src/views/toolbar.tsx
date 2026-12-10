@@ -4,6 +4,9 @@ import { useCallback, useState, useEffect, useMemo, useRef } from 'preact/hooks'
 import { StyleSheet, css } from 'aphrodite'
 import { Sizes, FontFamily, FontSize, Duration, ZIndex } from './style'
 import { ProfileSelect } from './profile-select'
+import { FrameLabel } from './profile-table-view'
+import { ProfileValueCell } from './profile-weight-table'
+import { popupFade, useHoverPopup } from './use-hover-popup'
 import { colorSchemeToSvg, useTheme, withTheme } from './themes/theme'
 import { darkTheme } from './themes/dark-theme'
 import { ViewMode } from '../lib/view-mode'
@@ -13,7 +16,9 @@ import { colorSchemeAtom } from '../app-state/color-scheme'
 import { useAtom } from '../lib/atom'
 import { enableTimelineView } from '../lib/features'
 import { MetadataFormatting } from '../lib/metadata-formatting'
-import { NativeFrameMode } from '../lib/profile'
+import { NativeFrameMode, Profile } from '../lib/profile'
+import { MethodScope } from '../lib/profile/method-scope'
+import { createGetCSSColorForFrame, getFrameToColorBucket } from '../app-state/getters'
 
 interface ToolbarProps extends ApplicationProps {
   browseForFile(): void
@@ -255,12 +260,56 @@ function ShortcutsPopup({close, embedded, currentValues}: {
   )
 }
 
+function ScopeDropdown({scope, profile, formatting}: {
+  scope: MethodScope
+  profile: Profile
+  formatting: MetadataFormatting
+}) {
+  const theme = useTheme()
+  const style = getStyle(theme)
+  const {visible, fading, open, close, scheduleClose} = useHoverPopup()
+  const total = profile.getTotalNonIdleWeight()
+  const rows = []
+  for (let level: MethodScope | undefined = visible ? scope : undefined; level; level = level.parent) {
+    const target = level
+    const fromBase = profile.matchingDirection === -1
+    const id = fromBase ? level.baseFrameId : level.frameId
+    const owner = id == null ? profile.baseProfile : profile
+    const frameId = id ?? (fromBase ? level.frameId : level.baseFrameId)
+    const frame = frameId == null ? undefined : owner?.getFrame(frameId)
+    const weight = level.applyTo(profile).getTotalNonIdleWeight()
+    rows.push(<button type='button' key={rows.length} className={css(style.scopeRow)}
+      title={frame?.getDisplayName(MetadataFormatting.FULL) ?? level.name}
+      onClick={() => {close(); profileGroupAtom.popScope(target)}}>
+      <ProfileValueCell inlineCell formatter={profile} weight={weight} total={total} />
+      {frame && owner ? <FrameLabel frame={frame} formatting={formatting}
+        color={createGetCSSColorForFrame({theme, frameToColorBucket: getFrameToColorBucket(owner)})(frame)} /> : level.name}
+    </button>)
+  }
+  return <div className={css(style.scopeAnchor)} onMouseEnter={open} onMouseLeave={scheduleClose}
+    onFocusIn={open} onFocusOut={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleClose()
+    }}>
+    <button type='button' className={css(style.toolbarTab, style.clearScopes, style.toolbarTabActive)}
+      onClick={profileGroupAtom.clearScopes} title='Clear all scopes' aria-label='Clear all scopes'>
+      <span className={css(style.toolbarIcon)}>
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12.531 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14v6a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341l.427-.473"/>
+          <path d="m16.5 3.5 5 5"/><path d="m21.5 3.5-5 5"/>
+        </svg>
+      </span>
+    </button>
+    {visible && <div className={css(style.scopeDropdown, fading && style.fading)}>{rows}</div>}
+  </div>
+}
+
 function ToolbarRightContent(props: ToolbarProps & { openShortcuts(): void }) {
   const style = getStyle(useTheme())
   const colorScheme = useAtom(colorSchemeAtom)
   const embedded = props.urlParams.embedded === true
   const diffView = useAtom(diffViewAtom)
   const hasBase = !!props.profileGroup?.source.baseProfileGroup
+  const view = getProfileGroupToView(props.profileGroup, diffView)
 
   const importFile = (
     <div className={css(style.toolbarTab)} onClick={props.browseForFile} title='Open file'>
@@ -286,15 +335,8 @@ function ToolbarRightContent(props: ToolbarProps & { openShortcuts(): void }) {
 
   return (
     <Fragment>
-      {props.profileGroup?.scope && <button type='button' className={css(style.toolbarTab, style.clearScopes, style.toolbarTabActive)}
-        onClick={profileGroupAtom.clearScopes} title='Clear all scopes' aria-label='Clear all scopes'>
-        <span className={css(style.toolbarIcon)}>
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12.531 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14v6a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341l.427-.473"/>
-            <path d="m16.5 3.5 5 5"/><path d="m21.5 3.5-5 5"/>
-          </svg>
-        </span>
-      </button>}
+      {view?.scope && view.threadSelection.profile &&
+        <ScopeDropdown scope={view.scope} profile={view.threadSelection.profile} formatting={props.metadataFormatting} />}
       {!embedded && props.profileGroup && <div
         className={css(style.toolbarTab, hasBase && diffView && style.toolbarTabActive)}
         onClick={props.toggleDiff} title={hasBase ? 'Toggle diff view (d)' : 'Open a base profile for diff (d)'}>
@@ -405,9 +447,43 @@ const getStyle = withTheme(theme => {
     },
     toolbarRight: {
       height: Sizes.TOOLBAR_HEIGHT,
-      overflow: 'hidden',
       textAlign: 'right',
     },
+    scopeAnchor: {
+      position: 'relative',
+      display: 'inline-flex',
+      verticalAlign: 'top',
+    },
+    scopeDropdown: {
+      position: 'absolute',
+      top: '100%',
+      right: 0,
+      width: 'max-content',
+      maxWidth: 'min(60vw, 600px)',
+      maxHeight: `calc(100vh - ${Sizes.TOOLBAR_HEIGHT}px)`,
+      overflowY: 'auto',
+      zIndex: ZIndex.PROFILE_SELECT,
+      background: theme.altBgPrimaryColor,
+      boxShadow: '0 2px 6px rgba(0, 0, 0, 0.35)',
+    },
+    scopeRow: {
+      display: 'block',
+      width: '100%',
+      padding: '4px 10px',
+      border: 0,
+      color: theme.altFgPrimaryColor,
+      background: theme.altBgPrimaryColor,
+      fontFamily: 'inherit',
+      fontSize: FontSize.LABEL,
+      textAlign: 'left',
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      cursor: 'pointer',
+      ':nth-child(even)': {background: theme.altBgSecondaryColor},
+      ':hover': {background: theme.selectionPrimaryColor},
+    },
+    fading: popupFade,
     toolbarProfileIndex: {
       color: theme.altFgSecondaryColor,
     },

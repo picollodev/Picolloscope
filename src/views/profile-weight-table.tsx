@@ -16,7 +16,7 @@ export function ProfileValueCell({formatter, weight, total, barShare, inlineCell
   formatter: WeightFormatter
   weight: number | null
   total: number
-  barShare: number
+  barShare?: number
   inlineCell?: boolean
 }) {
   const style = getProfileWeightStyle(useTheme())
@@ -26,7 +26,7 @@ export function ProfileValueCell({formatter, weight, total, barShare, inlineCell
     <Cell className={css(style.numericCell, !showTime && style.shareCell, inlineCell && style.inlineNumericCell)}>
       {showTime && (weight === null ? '— ' : formatter.formatValue(weight) + ' ')}
       <span className={css(style.percentText)}>{weight === null ? '—' : formatPercent(total === 0 ? 0 : 100 * weight / total)}</span>
-      {weight !== null && (
+      {weight !== null && barShare !== undefined && (
         <span className={css(style.hBarDisplay)}>
           <span className={css(style.hBarDisplayFilled)} style={{width: `${barShare}%`}} />
         </span>

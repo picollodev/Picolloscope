@@ -609,8 +609,8 @@ export class ProfileGroupAtom extends Atom<ProfileGroupState> {
       currentId, baseId))
   }
 
-  popScope() {
-    if (this.state?.scope) this.setScope(this.state.scope.parent)
+  popScope(target = this.state?.scope?.parent) {
+    if (this.state?.scope && target !== this.state.scope) this.setScope(target)
   }
 
   clearScopes = () => {
